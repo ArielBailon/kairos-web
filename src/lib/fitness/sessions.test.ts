@@ -78,7 +78,10 @@ vi.mock("@/lib/prisma", () => {
     prisma: {
       fitnessSettings: { findUnique: async () => null },
       routineDay: { findUnique: async () => ({ id: 1, label: "Push", exercises: [] }) },
-      deloadWeek: { findFirst: async () => null },
+      deloadWeek: { findMany: async () => [] },
+      // createSession reads the routine and its history to decide the sets.
+      routineExercise: { findMany: async () => [] },
+      exercise: { findMany: async () => [] },
       workoutSession: {
         findUnique: async () => call("session.read", session()),
         // createSession asks for the open session, the newest completed one and the newest walk.

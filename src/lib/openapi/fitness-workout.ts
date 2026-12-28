@@ -62,7 +62,10 @@ export const sessionResponse = z
         name: z.string(),
         primaryMuscle: muscleKey.nullable(),
         order: z.number(),
-        target: z.string().meta({ example: "3 × 8 · RIR 2" }),
+        target: z.string().meta({
+          example: "3 × 8 · RIR 2",
+          description: "Objetivo del día. Puede acabar en ` · 1 serie menos`, ` · 1 serie más` o ` · descarga`: muéstralo tal cual.",
+        }),
         note: z.string().nullable(),
         restSec: z.number(),
         supersetGroup: z.string().nullable(),

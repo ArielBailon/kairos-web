@@ -211,6 +211,30 @@ describe("suggestWithModifiers - elbow rule", () => {
   });
 });
 
+describe("suggestWithModifiers - number of sets (55b)", () => {
+  // A session created with one set less: 10, 8, 4 twice at 60 kg.
+  const fell: HistorySession = { ...sess(60, [10, 8, 4]), setAdjust: 0 };
+  const h = [fell, fell];
+  const less = P({ repMax: 10, plannedSets: 2, setPlan: { active: 0, change: -1, count: 2, canDrop: true } });
+
+  it("a severe check lowers the weight and keeps the sets of the session", () => {
+    const s = suggestWithModifiers(less, h, C({ readiness: { sleep: 1, energy: 3, pain: 1 } }));
+    expect(s).toMatchObject({ status: "DELOAD_LOAD", mode: "READINESS", sets: [{ weightKg: 52.5 }, { weightKg: 52.5 }] });
+    expect(s.sets).toHaveLength(2);
+  });
+
+  it("a low one keeps the weight and the reason", () => {
+    const s = suggestWithModifiers(less, h, C({ readiness: { sleep: 2, energy: 3, pain: 1 } }));
+    expect(weights(s)).toEqual([60, 60]);
+    expect(s.reason).toBe("Las últimas series caen mucho: haz 2 series con 60 kg. Estado bajo: deja RIR 3.");
+  });
+
+  it("deload and return go first", () => {
+    expect(suggestWithModifiers(less, h, C({ deload: true })).reason).toMatch(/^Semana de descarga/);
+    expect(suggestWithModifiers(less, h, C({ returnSession: 1 })).reason).toMatch(/^Retorno 1\/3/);
+  });
+});
+
 describe("suggestWithModifiers - readiness", () => {
   const R = (sleep: number, energy: number, pain: number) => C({ readiness: { sleep, energy, pain } });
 

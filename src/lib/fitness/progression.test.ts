@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { progressionInputs, suggestProgression, type HistorySession, type ProgressionParams } from "./progression";
+import {
+  progressionInputs,
+  suggestProgression,
+  wantedSetChange,
+  type HistorySession,
+  type ProgressionParams,
+  type SetAdjust,
+} from "./progression";
 
 const P = (over: Partial<ProgressionParams> = {}): ProgressionParams => ({
   repMin: 8,
@@ -597,6 +604,300 @@ describe("suggestProgression - after lowering the weight (F-01)", () => {
   });
 });
 
+// 8-10 at 60 kg with 3 sets in the routine.
+describe("suggestProgression - number of sets (55b)", () => {
+  // Newest first; `adjust` is the one each session was done with.
+  const s = (reps: number[], adjust: SetAdjust = 0, over: Partial<HistorySession> = {}, kg = 60): HistorySession => ({
+    ...sess(kg, reps),
+    setAdjust: adjust,
+    ...over,
+  });
+  const params = (active: SetAdjust, change: SetAdjust, over: Partial<ProgressionParams> = {}): ProgressionParams =>
+    P({
+      repMax: 10,
+      plannedSets: 3 + active + change,
+      setPlan: { active, change, count: 3 + active + change, canDrop: active !== -1 },
+      ...over,
+    });
+  // What the history asks for, and what the next session shows once allowed.
+  const next = (history: HistorySession[], active: SetAdjust = 0, over: Partial<ProgressionParams> = {}) => {
+    const wanted = wantedSetChange(params(active, 0, over), history);
+    return { wanted, ...suggestProgression(params(active, wanted, over), history) };
+  };
+  const drop = s([10, 8, 4]);
+
+  it("removes a set after two sessions that fall at the end, not after one", () => {
+    const out = next([drop, drop]);
+    expect(out).toMatchObject({ wanted: -1, status: "HOLD" });
+    expect(out.sets).toEqual([
+      { weightKg: 60, reps: 10 },
+      { weightKg: 60, reps: 8 },
+    ]);
+    expect(out.reason).toBe("Las últimas series caen mucho: haz 2 series con 60 kg.");
+    expect(next([drop, s([9, 9, 8])]).wanted).toBe(0);
+  });
+
+  it("tolerates a last set 1 or 2 reps short", () => {
+    expect(next([s([10, 9, 7]), s([10, 9, 6])]).wanted).toBe(0);
+  });
+
+  it("lowers the weight when the first set also fails, or when no set may be removed", () => {
+    for (const history of [
+      [s([7, 6, 5]), drop],
+      [drop, s([7, 6, 5])],
+    ]) {
+      expect(next(history)).toMatchObject({ wanted: 0, status: "DELOAD_LOAD" });
+    }
+    const blocked = suggestProgression(params(0, 0), [drop, drop]);
+    expect(blocked.status).toBe("DELOAD_LOAD");
+    expect(blocked.sets).toHaveLength(3);
+    // Already one less: the active number stays.
+    const less = next([s([10, 4], -1), s([10, 4], -1)], -1);
+    expect(less).toMatchObject({ wanted: 0, status: "DELOAD_LOAD" });
+    expect(less.sets).toHaveLength(2);
+  });
+
+  it("says nothing about the weight for bodyweight", () => {
+    const pc = s([10, 8, 4], 0, {}, 0);
+    expect(next([pc, pc], 0, { loadStep: null }).reason).toBe("Las últimas series caen mucho: haz 2 series.");
+  });
+
+  it("gives the set back after two good sessions", () => {
+    const out = next([s([9, 9], -1), s([9, 9], -1), drop, drop], -1);
+    expect(out).toMatchObject({ wanted: 1, status: "HOLD" });
+    expect(weights(out)).toEqual([60, 60, 60]);
+    expect(out.reason).toBe("Dos sesiones en rango: vuelve a 3 series con 60 kg.");
+  });
+
+  it("not with the last set at repMin, nor with sessions from before removing it", () => {
+    expect(next([s([9, 8], -1), s([9, 8], -1)], -1).wanted).toBe(0);
+    expect(next([s([9, 9], -1), s([9, 9, 9]), s([9, 9, 9])], -1).wanted).toBe(0);
+  });
+
+  it("raises the weight first and gives the set back in the next session", () => {
+    const climb = [s([10, 10], -1), s([9, 9], -1), s([8, 8], -1), drop, drop];
+    const up = next(climb, -1);
+    expect(up).toMatchObject({ wanted: 0, status: "UP_WEIGHT" });
+    expect(up.sets).toHaveLength(2);
+
+    const after = next([s([8, 8], -1, {}, 62.5), ...climb], -1);
+    expect(after).toMatchObject({ wanted: 1, reason: "Dos sesiones en rango: vuelve a 3 series con 62.5 kg." });
+    expect(weights(after)).toEqual([62.5, 62.5, 62.5]);
+    expect(next([s([8, 7], -1, {}, 62.5), ...climb], -1).wanted).toBe(0);
+  });
+
+  it("gives the set back while the top still needs another session", () => {
+    const out = next([s([10, 10], -1), s([9, 9], -1)], -1, { speed: "SLOW" });
+    expect(out).toMatchObject({ wanted: 1, status: "HOLD" });
+  });
+
+  describe("adding one", () => {
+    const flat = (n: number, rir: number | null, adjust: SetAdjust = 0) =>
+      Array.from({ length: n }, () => ({ ...sess(60, [9, 9, 9], rir), setAdjust: adjust }));
+
+    it("when stalled with the target RIR or more", () => {
+      for (const rir of [2, 3]) {
+        const out = next(flat(5, rir));
+        expect(out).toMatchObject({ wanted: 1, status: "STALLED" });
+        expect(out.sets).toHaveLength(4);
+        expect(out.reason).toBe("Estancado: añade una serie y haz 4 series con 60 kg.");
+      }
+      expect(next(flat(4, 2)).wanted).toBe(0);
+    });
+
+    it("not with less RIR, without it, or below the range", () => {
+      for (const rir of [1, null]) {
+        const out = next(flat(5, rir));
+        expect(out).toMatchObject({ wanted: 0, status: "STALLED" });
+        expect(out.sets).toHaveLength(3);
+      }
+      expect(next([{ ...sess(60, [9, 9, 7], 2), setAdjust: 0 }, ...flat(4, 2)]).wanted).toBe(0);
+    });
+
+    it("the extra one leaves when the sets fall, and does not come back at once", () => {
+      const extra = s([10, 9, 8, 4], 1);
+      const out = next([extra, extra, ...flat(5, 2)], 1);
+      expect(out).toMatchObject({ wanted: -1, reason: "Las últimas series caen mucho: haz 3 series con 60 kg." });
+      expect(next([...flat(3, 2), extra, extra, ...flat(5, 2)]).wanted).toBe(0);
+      expect(next([...flat(5, 2), extra, extra, ...flat(3, 2)]).wanted).toBe(1);
+    });
+
+    it("only one, and two good sessions do not remove it", () => {
+      expect(next(flat(5, 2, 1), 1)).toMatchObject({ wanted: 0, status: "STALLED" });
+    });
+  });
+
+  describe("sessions that do not count", () => {
+    const at = (level: number) => ({ fatigue: level, dayPlan: 6 });
+    const planned = { plannedFatigue: 6 };
+
+    it("tired and fresh ones are skipped", () => {
+      const bad = { ...drop, ...at(6) };
+      for (const other of [12, 0]) {
+        expect(next([{ ...drop, ...at(other) }, bad], 0, planned).wanted).toBe(0);
+      }
+      expect(next([{ ...s([9, 9, 9]), ...at(0) }, bad, bad], 0, planned).wanted).toBe(-1);
+      const good = { ...s([9, 9], -1), ...at(6) };
+      expect(next([good, { ...s([9, 9], -1), ...at(0) }, { ...drop, ...at(6) }], -1, planned).wanted).toBe(0);
+    });
+
+    it("return ones neither remove a set nor give it back", () => {
+      const back = { returning: true };
+      expect(next([{ ...drop, ...back }, drop]).wanted).toBe(0);
+      expect(next([s([9, 9], -1), s([9, 9], -1, back)], -1).wanted).toBe(0);
+    });
+
+    it("a set already removed does not also lower the weight for the same two sessions", () => {
+      const bad = { ...drop, ...at(6) };
+      // The session after removing it was fresher, so it is not comparable.
+      const out = next([{ ...s([8, 8], -1), ...at(0) }, bad, bad], -1, planned);
+      expect(out).toMatchObject({ wanted: 0, status: "ADD_REP" });
+      expect(weights(out)).toEqual([60, 60]);
+    });
+  });
+
+  // Push and Upper with the same prior sets. Each one is judged by its own last
+  // two; the sessions of the other day come without an adjustment.
+  describe("one exercise on two routine days (F-01, F-02)", () => {
+    type Done = { day: string; adjust: SetAdjust; reps: number[]; kg: number };
+    const seenFrom = (day: string, list: Done[]) =>
+      list.map((x) => ({ ...sess(x.kg, x.reps, 2), ...(x.day === day && { setAdjust: x.adjust }) }));
+    // Trains the days in turn, doing what is suggested; `room`: whether it may lose a set.
+    function train(start: Done[], days: string[], perform: (kg: number, day: string) => number[], room = true) {
+      const list = [...start];
+      return days.map((day) => {
+        const active = list.find((x) => x.day === day)?.adjust ?? 0;
+        const history = seenFrom(day, list);
+        const plan = (change: SetAdjust, count = 3 + active + change) =>
+          params(active, change, { setPlan: { active, change, count, canDrop: active === 1 || (active === 0 && room) } });
+        const asked = wantedSetChange(plan(0), history);
+        const change = asked === -1 && active === 0 && !room ? 0 : asked;
+        const out = suggestProgression(plan(change), history);
+        const kg = out.sets[0].weightKg!;
+        const n = out.sets.length;
+        list.unshift({ day, adjust: (active + change) as SetAdjust, reps: perform(kg, day).slice(0, n), kg });
+        return `${day} ${n}x${kg} ${out.status}`;
+      });
+    }
+    const start = (reps: number[]): Done[] => ["Upper", "Push"].map((day) => ({ day, adjust: 0, reps, kg: 60 }));
+    const days = ["Push", "Upper", "Push", "Upper"];
+
+    it("both days lose the set that falls, each after its own two", () => {
+      expect(train(start([9, 9, 4]), days, () => [9, 9, 4])).toEqual([
+        "Push 3x60 HOLD", // one of each day: wait
+        "Upper 3x60 HOLD",
+        "Push 2x60 HOLD",
+        "Upper 2x60 HOLD",
+      ]);
+    });
+
+    it("a good session on the other day does not hide it", () => {
+      const out = train(
+        [
+          { day: "Upper", adjust: 0, reps: [9, 9, 8], kg: 60 },
+          { day: "Push", adjust: 0, reps: [9, 9, 4], kg: 60 },
+        ],
+        days,
+        (_kg, day) => (day === "Push" ? [9, 9, 4] : [9, 9, 8]),
+      );
+      expect(out[2]).toBe("Push 2x60 HOLD");
+      expect(out[1]).toMatch(/^Upper 3x60/);
+      expect(out[3]).toMatch(/^Upper [34]x60/); // stalled: it may even gain one
+    });
+
+    it("lowers the weight at once when no set may be removed", () => {
+      expect(train(start([9, 9, 4]), ["Push"], () => [9, 9, 4], false)).toEqual(["Push 3x52.5 DELOAD_LOAD"]);
+    });
+
+    it("also when only this day keeps falling and has no set to lose", () => {
+      const push: Done = { day: "Push", adjust: 0, reps: [9, 9, 4], kg: 60 };
+      const upper: Done = { day: "Upper", adjust: 0, reps: [9, 9, 8], kg: 60 };
+      expect(train([upper, push, upper, push], ["Push"], () => [9, 9, 4], false)).toEqual(["Push 3x52.5 DELOAD_LOAD"]);
+      const less: Done = { day: "Push", adjust: -1, reps: [9, 4], kg: 60 };
+      expect(train([upper, less, upper, less], ["Push"], () => [9, 4])).toEqual(["Push 2x52.5 DELOAD_LOAD"]);
+      // Already lowered on the other day: not again for the same two.
+      const lowered: Done = { day: "Upper", adjust: 0, reps: [9, 9, 9], kg: 52.5 };
+      expect(train([lowered, push, upper, push], ["Push"], () => [9, 9, 4], false)[0]).toMatch(/^Push 3x52.5 ADD_REP/);
+    });
+
+    it("the extra set of one day leaves although the other day goes well", () => {
+      const push: Done = { day: "Push", adjust: 1, reps: [9, 9, 9, 4], kg: 60 };
+      const upper: Done = { day: "Upper", adjust: 0, reps: [9, 9, 9], kg: 60 };
+      expect(train([upper, push, upper, push], ["Push"], () => [9, 9, 9])).toEqual(["Push 3x60 HOLD"]);
+    });
+
+    it("the set comes back although the other day keeps falling", () => {
+      const push: Done = { day: "Push", adjust: -1, reps: [9, 9], kg: 60 };
+      const upper: Done = { day: "Upper", adjust: 0, reps: [9, 9, 4], kg: 60 };
+      const [out] = [suggestProgression(params(-1, 1), seenFrom("Push", [upper, push, upper, push]))];
+      expect(reps(out)).toEqual([9, 9, 9]);
+      expect(out.reason).toBe("Dos sesiones en rango: vuelve a 3 series con 60 kg.");
+    });
+
+    it("the same two sessions neither lower the weight again nor remove a set after climbing back (F-05)", () => {
+      const fell: Done = { day: "Push", adjust: 0, reps: [9, 9, 4], kg: 60 };
+      // The other day lowered the weight and climbed back; Push was not trained.
+      const climbed: Done[] = [
+        { day: "Upper", adjust: 0, reps: [9, 9, 9], kg: 60 },
+        { day: "Upper", adjust: 0, reps: [10, 10, 10], kg: 50 },
+      ];
+      for (const room of [true, false]) {
+        expect(train([...climbed, fell, fell], ["Push"], () => [9, 9, 9], room)).toEqual(["Push 3x60 ADD_REP"]);
+      }
+
+      // This day did, always fresher than planned, so those sessions are not comparable.
+      const own = (reps: number[], kg: number, fatigue: number) => ({ ...sess(kg, reps, 2), fatigue, setAdjust: 0 as const });
+      const history = [own([9, 9, 8], 60, 0), own([10, 10, 10], 50, 0), own([10, 10, 10], 50, 0), own([9, 9, 4], 60, 6), own([9, 9, 4], 60, 6)];
+      for (const canDrop of [true, false]) {
+        const p = params(0, 0, { plannedFatigue: 6, setPlan: { active: 0, change: 0, count: 3, canDrop } });
+        expect(wantedSetChange(p, history)).toBe(0);
+        expect(suggestProgression(p, history).status).toBe("ADD_REP");
+      }
+    });
+
+    it("loses its set although the other day is always done more tired (F-06)", () => {
+      const push = { ...sess(60, [9, 9, 4], 2), fatigue: 6, setAdjust: 0 as const };
+      const upper = (reps: number[]) => ({ ...sess(60, reps, 2), fatigue: 12 });
+      const asked = (history: HistorySession[]) => wantedSetChange(params(0, 0, { plannedFatigue: 6 }), history);
+      expect(asked([upper([9, 9, 9]), push, upper([9, 9, 9]), push])).toBe(-1);
+      // Rule 4 (55a) goes first: more tired and did less repeats the weight.
+      expect(asked([upper([8, 8, 4]), push, upper([9, 9, 9]), push])).toBe(0);
+      // Nor when the tired one is this day's own.
+      expect(asked([{ ...push, fatigue: 12, sets: upper([9, 9, 9]).sets }, push, push])).toBe(0);
+    });
+
+    it("falling with two different weights does not remove a set", () => {
+      const push: Done = { day: "Push", adjust: 0, reps: [9, 9, 4], kg: 60 };
+      expect(train([push, { ...push, kg: 57.5 }], ["Push"], () => [9, 9, 4])).toEqual(["Push 3x60 HOLD"]);
+    });
+
+    it("no set changes while the other day has just changed the weight", () => {
+      const push: Done = { day: "Push", adjust: -1, reps: [9, 9], kg: 60 };
+      const raised: Done = { day: "Upper", adjust: 0, reps: [8, 8, 8], kg: 62.5 };
+      expect(wantedSetChange(params(-1, 0), seenFrom("Push", [raised, push, push]))).toBe(0);
+    });
+
+    it("does not add a set to a day that falls because the other one goes well", () => {
+      const upper: Done = { day: "Upper", adjust: 0, reps: [9, 9, 9], kg: 60 };
+      const push: Done = { day: "Push", adjust: 0, reps: [9, 9, 4], kg: 60 };
+      expect(wantedSetChange(params(0, 0), seenFrom("Push", [upper, push, upper, upper, upper]))).toBe(0);
+      expect(wantedSetChange(params(0, 0), seenFrom("Push", [upper, upper, upper, upper, upper]))).toBe(1);
+    });
+  });
+
+  it("two sessions with a different number of sets are not two in a row", () => {
+    // The extra set has just left; one more session is needed to go below the routine.
+    expect(next([drop, s([10, 9, 8, 4], 1)]).wanted).toBe(0);
+    expect(next([drop, drop, s([10, 9, 8, 4], 1)]).wanted).toBe(-1);
+  });
+
+  it("without the new data nothing changes", () => {
+    expect(suggestProgression(P({ repMax: 10 }), [sess(60, [10, 8, 4]), sess(60, [10, 8, 4])]).status).toBe(
+      "DELOAD_LOAD",
+    );
+  });
+});
+
 describe("progressionInputs", () => {
   const exercise = { repMin: 6, repMax: 10, targetRir: 1, progressionSpeed: "SLOW" as const };
 
@@ -659,6 +960,44 @@ describe("progressionInputs", () => {
     });
     expect(out.params.plannedFatigue).toBe(9);
     expect(out.history[0]).toMatchObject({ fatigue: 15, dayPlan: 12, repMin: 8, targetRir: 2 });
+  });
+
+  it("takes the adjustment only from sessions of the same routine day", () => {
+    const out = progressionInputs({
+      session: exercise,
+      exercise,
+      loadStep: 2.5,
+      plannedSets: 2,
+      routineDayId: 1,
+      history: [
+        { routineDayId: 1, setAdjust: -1, sets: [] },
+        { routineDayId: 2, setAdjust: 1, sets: [] },
+      ],
+    });
+    expect(out.history.map((h) => h.setAdjust)).toEqual([-1, undefined]);
+  });
+
+  it("the extra set only counts for the day that has it now (F-02)", () => {
+    const row = {
+      routineDayId: 1,
+      setAdjust: 1 as const,
+      setsBeforeExtra: 3,
+      sets: [9, 9, 9, 4].map((r) => ({ weightKg: 60, reps: r, completed: true, rir: null })),
+    };
+    const seen = (routineDayId: number, active: SetAdjust) =>
+      progressionInputs({
+        session: exercise,
+        exercise,
+        loadStep: 2.5,
+        plannedSets: 3,
+        routineDayId,
+        setPlan: { active, change: 0, count: 3 + active, canDrop: true },
+        history: [row],
+      }).history[0].sets.map((x) => x.reps);
+    expect(seen(1, 1)).toEqual([9, 9, 9, 4]);
+    expect(seen(1, 0)).toEqual([9, 9, 9]);
+    expect(seen(2, 0)).toEqual([9, 9, 9]);
+    expect(seen(2, 1)).toEqual([9, 9, 9]);
   });
 
   it("falls back per field to the exercise defaults", () => {

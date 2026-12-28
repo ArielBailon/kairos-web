@@ -6,16 +6,16 @@ import type { checklistItemInput, sessionUpdateInput } from "@/lib/validation/fi
 import { loadStepFor, restSecFor, sessionParamsFromExercise, sessionParamsFromRoutine } from "./params";
 import type { RestError, RestPlan, RestState, RestTimerDto } from "./rest-timer";
 import { getFitnessSettings } from "./settings";
-import { MAX_SESSIONS, progressionInputs } from "./progression";
-import { HISTORY_ENTRY_SELECT, loadRoutineSlots, plannedFatigueOf, toProgressionHistory } from "./progression-history";
+import { progressionInputs, type SetAdjust } from "./progression";
+import { loadHistory, loadRoutineSlots, planDay, plannedFatigueOf, storedSetPlan } from "./progression-history";
 import { nextReturnSession, suggestWithModifiers, type ModifiedSuggestion, type Readiness } from "./modifiers";
 import { detectPR, type LoggedSet } from "./records";
+import { targetText } from "./set-plan";
 import { nextReplacedFrom, substituteCandidates } from "./substitutes";
 import { historyPace } from "./finish-time";
 import { inDeloadWeek } from "./deload";
-import { deloadWeekFor } from "./deload-state";
 import type { MuscleKey, MuscleMap } from "./seed-data";
-import { addDays, localDateKey } from "./week";
+import { localDateKey } from "./week";
 import { WALK_SELECT, walkColumns, walkOf, type Walk } from "./walk";
 import { acceptClientTime } from "./client-time";
 import { checkedIndices, checklistFor, type ChecklistItem } from "./gym-checklist";
@@ -164,40 +164,6 @@ async function loadPrevious(sessionId: number, exerciseIds: number[]): Promise<M
   );
 }
 
-// Progression history (32b) by exercise id: the newest COMPLETED sessions
-// whose entry for the exercise has a completed set with reps > 0, read and
-// ordered like loadPrevious. Sessions in a deload week are left out (see inDeloadWeek).
-async function loadHistory(
-  sessionId: number,
-  exerciseIds: number[],
-  deloadWeeks: { startDate: string }[],
-  routine: ReturnType<typeof loadRoutineSlots>
-) {
-  const workingSet = { completed: true, reps: { gt: 0 } };
-  const rows = await prisma.exercise.findMany({
-    where: { id: { in: exerciseIds } },
-    select: {
-      id: true,
-      sessionExercises: {
-        where: {
-          session: {
-            status: "COMPLETED",
-            id: { not: sessionId },
-            NOT: deloadWeeks.map(({ startDate }) => ({
-              date: { gte: parseDateKey(startDate)!, lte: parseDateKey(addDays(startDate, 6))! },
-            })),
-          },
-          sets: { some: workingSet },
-        },
-        orderBy: [{ session: { date: "desc" } }, { session: { startedAt: "desc" } }],
-        take: MAX_SESSIONS,
-        select: HISTORY_ENTRY_SELECT,
-      },
-    },
-  });
-  return toProgressionHistory(new Map(rows.map((x) => [x.id, x.sessionExercises])), await routine);
-}
-
 // Seconds per completed set (34b) over the last 10 COMPLETED sessions other
 // than this one.
 async function loadPace(sessionId: number): Promise<number | null> {
@@ -257,7 +223,7 @@ async function toDto(row: SessionRow): Promise<SessionDto> {
   const [deloadWeeks, previous, history, settings, elbowPain, allExercises, paceSecPerSet, routineSlots] = await Promise.all([
     weeks,
     loadPrevious(row.id, inSession),
-    weeks.then((w) => loadHistory(row.id, inSession, w, routine)),
+    weeks.then((w) => loadHistory({ id: { not: row.id } }, inSession, w, routine)),
     getFitnessSettings(),
     loadElbowPain(row.id),
     // Substitute candidates (34a): the whole catalog is small, one query.
@@ -318,6 +284,8 @@ async function toDto(row: SessionRow): Promise<SessionDto> {
         loadStep,
         plannedSets: e.sets.length,
         plannedFatigue: plannedFatigueOf(routineSlots, row.routineDayId, e),
+        routineDayId: row.routineDayId,
+        setPlan: storedSetPlan(routineSlots, row.routineDayId, e, history.get(e.exerciseId) ?? []),
         history: history.get(e.exerciseId) ?? [],
       });
       return {
@@ -465,7 +433,7 @@ export async function createSession(
   // Return mode (33b) from the newest completed session and the break setting.
   const today = localDateKey();
   // Walk metrics (37) are prefilled from the newest completed walk.
-  const [lastDone, settings, lastWalk] = await Promise.all([
+  const [lastDone, settings, lastWalk, weeks, routine] = await Promise.all([
     prisma.workoutSession.findFirst({
       where: { status: "COMPLETED" },
       orderBy: [{ date: "desc" }, { startedAt: "desc" }],
@@ -477,15 +445,33 @@ export async function createSession(
       orderBy: [{ date: "desc" }, { startedAt: "desc" }],
       select: WALK_SELECT,
     }),
+    prisma.deloadWeek.findMany({ select: { startDate: true } }),
+    loadRoutineSlots(),
   ]);
-  // Deload week (34d): half the sets, rounded up.
-  const inDeload = (await deloadWeekFor(today)) !== null;
-  const plannedSets = (sets: number) => (inDeload ? Math.ceil(sets / 2) : sets);
+  const deloadWeeks = weeks.map((w) => ({ startDate: toDateKey(w.startDate) }));
+  const inDeload = inDeloadWeek(today, deloadWeeks);
   const returnSession = nextReturnSession({
     today,
     last: lastDone && { date: toDateKey(lastDone.date), returnSession: lastDone.returnSession },
     afterDays: settings.returnAfterDays,
   });
+  // Number of sets (55b): decided here once, for the rows and the target. A
+  // deload week (34d) does half the routine's, rounded up, instead.
+  const plans = inDeload
+    ? null
+    : planDay({
+        routine,
+        routineDayId: day.id,
+        history: await loadHistory({}, [...new Set(routine.map((x) => x.exerciseId))], deloadWeeks, routine),
+        settings,
+        changeSets: returnSession === null,
+      });
+  const setsOf = (x: (typeof day.exercises)[number]) => {
+    const plan = plans?.get(x.exerciseId)?.params.setPlan;
+    const count = inDeload ? Math.ceil(x.sets / 2) : (plan?.count ?? x.sets);
+    const adjust = plan ? ((plan.active + plan.change) as SetAdjust) : 0;
+    return { count, target: `${targetText(x, count, adjust)}${inDeload ? " · descarga" : ""}` };
+  };
 
   try {
     const created = await prisma.workoutSession.create({
@@ -496,18 +482,17 @@ export async function createSession(
         returnSession,
         ...lastWalk,
         exercises: {
-          create: day.exercises.map((x) => ({
-            exerciseId: x.exerciseId,
-            order: x.order,
-            target: `${plannedSets(x.sets)} × ${x.reps} · RIR ${x.rir}${inDeload ? " · descarga" : ""}`,
-            note: x.note,
-            ...sessionParamsFromRoutine(x),
-            sets: {
-              create: Array.from({ length: plannedSets(x.sets) }, (_, i) => ({
-                setNumber: i + 1,
-              })),
-            },
-          })),
+          create: day.exercises.map((x) => {
+            const { count, target } = setsOf(x);
+            return {
+              exerciseId: x.exerciseId,
+              order: x.order,
+              target,
+              note: x.note,
+              ...sessionParamsFromRoutine(x),
+              sets: { create: Array.from({ length: count }, (_, i) => ({ setNumber: i + 1 })) },
+            };
+          }),
         },
       },
       select: { id: true },

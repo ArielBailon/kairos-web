@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   session: null as unknown,
   // Completed entries of every exercise, newest first.
-  entries: [] as { exerciseId: number }[],
+  entries: [] as { exerciseId: number; session: { date: Date } }[],
   slots: [] as unknown[],
   // Mondays of the deload weeks; the query answers once `weeksReady` resolves.
   weeks: [] as Date[],
@@ -14,11 +14,13 @@ const db = vi.hoisted(() => ({
   // The other reads, in the order they start, and the filter of the last history read.
   reads: [] as string[],
   historyWhere: null as unknown,
+  historyTake: null as number | null,
 }));
 
+type InRange = { date: { gte: Date; lte: Date } };
 type ExerciseQuery = {
   where?: { id: { in: number[] } };
-  select: { sessionExercises?: { where: unknown; take: number } };
+  select: { sessionExercises?: { where: { session: { NOT?: InRange[] } }; take: number } };
 };
 
 vi.mock("@/lib/prisma", () => {
@@ -42,22 +44,25 @@ vi.mock("@/lib/prisma", () => {
         findMany: async ({ where, select }: ExerciseQuery) => {
           const nested = select.sessionExercises;
           if (!where || !nested) return read("catalog", []);
-          if (nested.take > 1) db.historyWhere = nested.where;
+          if (nested.take > 1) {
+            db.historyWhere = nested.where;
+            db.historyTake = nested.take;
+          }
           return read(
             nested.take > 1 ? "history" : "previous",
             [...where.id.in].reverse().map((id) => ({
               id,
-              sessionExercises: db.entries.filter((e) => e.exerciseId === id).slice(0, nested.take),
+              sessionExercises: db.entries
+                .filter((e) => e.exerciseId === id)
+                .filter((e) => !nested.where.session.NOT?.some((w) => w.date.gte <= e.session.date && e.session.date <= w.date.lte))
+                .slice(0, nested.take),
             }))
           );
         },
       },
       routineExercise: { findMany: async () => read("routine", db.slots) },
       sessionExercise: {
-        findMany: async ({ where }: { where: unknown }) => {
-          db.historyWhere = where;
-          return read("history", db.entries);
-        },
+        findMany: async () => read("history", db.entries),
       },
       workoutSession: {
         findUnique: async () => db.session,
@@ -77,7 +82,7 @@ import { loadSessionDto } from "./sessions";
 const exercise = {
   slug: "prensa",
   name: "Prensa",
-  muscles: { QUADS: 1 },
+  muscles: { cuads: 1 },
   equipment: "MACHINE",
   category: null,
   progressionSpeed: "NORMAL",
@@ -107,6 +112,7 @@ const entry = (
   exerciseId = 100
 ) => ({
   exerciseId,
+  target: "3 × 8–12 · RIR 2",
   session: { date: new Date(`${date}T00:00:00Z`), returnSession },
   sets: setRows(weightKg, reps),
 });
@@ -161,6 +167,7 @@ beforeEach(() => {
   db.weeksReady = Promise.resolve();
   db.reads = [];
   db.historyWhere = null;
+  db.historyTake = null;
 });
 
 describe("the return mark reaches the engine", () => {
@@ -205,13 +212,15 @@ describe("deload weeks and the history", () => {
     expect(db.reads).toContain("history");
   });
 
-  it("the summary reads the history without waiting for the weeks", async () => {
+  it("the summary reads the weeks along with the settings and the routine, and at most 10 sessions (F-03)", async () => {
     db.session = session("COMPLETED", null);
     const release = holdWeeks();
     const loading = loadSessionSummary(1);
-    await vi.waitFor(() => expect(db.reads).toContain("history"));
+    await vi.waitFor(() => expect([...db.reads].sort()).toEqual(["routine", "settings"]));
     release();
     await loading;
+    expect(db.historyTake).toBe(10);
+    expect(db.historyWhere).toMatchObject({ session: { status: "COMPLETED", startedAt: { lte: expect.any(Date) } } });
   });
 
   it("the open session leaves out the sessions of a deload week, Monday to Sunday", async () => {

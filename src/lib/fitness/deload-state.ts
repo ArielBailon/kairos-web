@@ -13,14 +13,6 @@ export type DeloadState =
   | { kind: "suggest"; reasons: string[]; startDate: string }
   | { kind: "scheduled" | "running"; id: number; startDate: string; endDate: string };
 
-// The week (if any) whose Monday..Sunday contains `dateKey`.
-export async function deloadWeekFor(dateKey: string) {
-  const date = parseDateKey(dateKey)!;
-  return prisma.deloadWeek.findFirst({
-    where: { startDate: { lte: date, gte: parseDateKey(addDays(dateKey, -6))! } },
-  });
-}
-
 // Scheduled (starts later) or running (contains today) week.
 async function currentWeek(today: string) {
   return prisma.deloadWeek.findFirst({

@@ -473,7 +473,7 @@
     - [x] 55a. Orden y fatiga en peso y reps - fatiga previa según la
           hora de cada ✓, última serie tolerada, sesiones comparables y
           las mismas reglas en sesión, resumen y estado de progresión.
-    - [ ] 55b. Número de series - quitar, devolver o añadir una serie
+    - [x] 55b. Número de series - quitar, devolver o añadir una serie
           por ejercicio y día, dentro de los límites de MAV.
     - [ ] 55c. Nuevo orden de la rutina - compuestos antes que
           aislados en Push, Upper y Legs B. El seed contra datos

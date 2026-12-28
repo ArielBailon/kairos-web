@@ -278,6 +278,7 @@ Lo devuelven `POST /sessions`, `GET`/`PATCH /sessions/[id]` (según el caso),
 | `deload` | la fecha cae en una semana de descarga |
 | `paceSecPerSet` | segundos por serie de las últimas 10 sesiones, o `null` |
 | `exercises[].id` | id del slot de la sesión (se usa en `PATCH` y `rest-timer`) |
+| `exercises[].target` | objetivo del día para mostrar tal cual, sin interpretarlo. Al crear la sesión coincide con el número de filas de `sets` y con `suggestion.sets`. Puede acabar en ` · 1 serie menos`, ` · 1 serie más` o ` · descarga` |
 | `exercises[].loadStep` | escalón de kg de los botones +/−; `null` = sin botones de kg |
 | `exercises[].protected` | al terminar se pregunta el dolor de codo (`elbowPain`) |
 | `exercises[].substitutes` | ids de ejercicio candidatos, en orden |
@@ -531,6 +532,12 @@ Solo el entreno funciona sin red. Reglas del servidor para la cola de la app:
   fresco y tocó el tope, pide una sesión más antes de subir. Una última serie 1 o
   2 reps por debajo del rango se tolera si hay otras dos en rango. Sin horas
   se usa `order`.
+- **El número de series se decide al crear la sesión**, no a mitad del entreno. La app
+  puede quitar, devolver o añadir una serie respecto a la rutina, y lo explica en
+  `suggestion.reason`. `status` y `mode` no tienen valores nuevos: quitar y devolver
+  son `HOLD`, y añadir es `STALLED`. Si el usuario añade o quita series a mano, se
+  respeta y no cambia lo que se decida la próxima vez. Las reglas están en
+  [Estado de progresión](fitness-api.md#estado-de-progresión).
 - **`finish` va al final** de la cola, con `finishedAt` del teléfono. Si se
   pierde la respuesta, reenviarlo devuelve `200` con la misma sesión.
 - **El descanso no se encola.** Una serie marcada sin red queda sin descanso
@@ -634,6 +641,8 @@ post-sesión).
 - `tonnage.previous`: `null` sin sesión anterior del mismo día de rutina
   (entonces no hay `diffKg` ni `diffPct`); `diffPct` puede ser `null`.
 - `rest`: `null` sin descansos medidos.
+- `next`: la próxima sesión de ese mismo día de la rutina, con el número de series ya
+  ajustado. Un ejercicio añadido o sustituido repite sus series.
 
 | Status | `error` |
 |---|---|

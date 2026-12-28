@@ -6,13 +6,13 @@ import { Prisma } from "@/generated/prisma/client";
 import { toDateKey } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
 import { inDeloadWeek } from "./deload";
-import { loadStepFor, sessionParamsFromRoutine } from "./params";
+import { loadStepFor } from "./params";
 import type { ProgressionSpeed } from "./params";
-import { MAX_SESSIONS, progressionInputs, suggestProgression, type Suggestion } from "./progression";
+import { MAX_SESSIONS, suggestProgression, type Suggestion } from "./progression";
 import {
   HISTORY_ENTRY_SELECT,
   historySets,
-  plannedFatigueOf,
+  planDay,
   toProgressionHistory,
   type HistoryEntry,
 } from "./progression-history";
@@ -75,20 +75,16 @@ export async function loadRoutineStatus(): Promise<RoutineExerciseStatus[]> {
     picked.set(e.exerciseId, list);
   }
   const history = await toProgressionHistory(picked, slots);
+  const plans = new Map(
+    [...new Set([...firstSlot.values()].map((x) => x.routineDayId))].map((routineDayId) => [
+      routineDayId,
+      planDay({ routine: slots, routineDayId, history, settings }),
+    ])
+  );
 
   return [...firstSlot.values()].map((slot) => {
     const loadStepKg = loadStepFor({ loadStep: num(slot.exercise.loadStep), equipment: slot.exercise.equipment }, settings);
-    const inputs = progressionInputs({
-      session: sessionParamsFromRoutine(slot),
-      exercise: slot.exercise,
-      loadStep: loadStepKg,
-      plannedSets: slot.sets,
-      plannedFatigue: plannedFatigueOf(slots, slot.routineDayId, {
-        exerciseId: slot.exerciseId,
-        replacedFromExerciseId: null,
-      }),
-      history: history.get(slot.exerciseId) ?? [],
-    });
+    const inputs = plans.get(slot.routineDayId)!.get(slot.exerciseId)!;
     const last = newest.get(slot.exerciseId);
     return {
       exerciseId: slot.exerciseId,

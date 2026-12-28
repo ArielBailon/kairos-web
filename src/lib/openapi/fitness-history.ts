@@ -131,7 +131,7 @@ export const sessionSummaryResponse = z
         sets: z.string().meta({ example: "102.5×10 · 10 · 10" }),
         reason: z.string(),
       }),
-    ),
+    ).meta({ description: "La próxima sesión de ese mismo día de la rutina." }),
   })
   .meta({ id: "SessionSummary" });
 

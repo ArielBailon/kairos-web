@@ -419,7 +419,7 @@ curl https://<tu-dominio>/api/v1/fitness/progression-status
 - Un elemento por ejercicio de la rutina, en el orden de la rutina. Si un
   ejercicio aparece en varios días, se usan los parámetros del primero.
 - `params`: rango, RIR objetivo, escalón de carga y series planificadas de la
-  rutina.
+  rutina. `suggestion.sets` puede tener una serie más o menos que `plannedSets`.
 - `lastSession`: la última sesión terminada con series de ese ejercicio;
   `null` si nunca se hizo.
 - `suggestion.status`:
@@ -446,6 +446,22 @@ curl https://<tu-dominio>/api/v1/fitness/progression-status
   cuenta si solo es la última, por 1 o 2 reps, y hay al menos otras dos en rango.
   Si el RIR de la última serie quedó por encima del objetivo, se repite el peso
   sin contarla como sesión mala.
+- Número de series: se ajusta por ejercicio y día de la rutina, como máximo 1 serie
+  arriba o abajo de ella y nunca por debajo de 2. Nunca cambia a la vez que el peso:
+  - Cada día mira sus propias sesiones: un lunes no quita ni devuelve series a un
+    viernes. La serie extra de un día no cuenta para los demás.
+  - Quitar una (`HOLD`): dos sesiones comparables seguidas de ese día con el mismo peso
+    en las que la primera serie cumple el rango, pero las últimas caen más de lo
+    tolerado. Si no se puede quitar, `DELOAD_LOAD`. Si las dos últimas malas son de
+    días distintos, repite el peso y espera.
+  - Volver al número de la rutina (`HOLD`): dos sesiones seguidas de ese día con todas
+    las series en rango y la última al menos 1 rep por encima del mínimo. Si también toca subir
+    el peso, primero sube el peso y la serie vuelve en la siguiente que no lo cambie.
+  - Añadir una (`STALLED`): estancado y con el RIR de la última serie anotado, en el
+    objetivo o más.
+  - Límites: el volumen semanal de los músculos directos no baja de `mavLow` ni pasa
+    de `mavHigh`. No cambian las superseries, los ejercicios `PROTECTED` ni las
+    sesiones de descarga o retorno.
 - `suggestion.sets[].weightKg` es `null` la primera vez (sin peso de
   referencia).
 - La sugerencia **no** aplica los ajustes del día (check de estado, retorno,
