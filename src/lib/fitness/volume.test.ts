@@ -27,6 +27,10 @@ describe("plannedVolume", () => {
     // Lateral raises 5 (push) + 5 (pull) + 6 (upper), plus 3 x 0.5 from the military press.
     expect(planned.deltLat).toBe(17.5);
   });
+
+  it("reaches the low end of MAV for calves, abs and traps (55c)", () => {
+    expect(planned).toMatchObject({ pantorrilla: 12, abdomen: 16, trapecio: 12 });
+  });
 });
 
 describe("volumeStatus", () => {

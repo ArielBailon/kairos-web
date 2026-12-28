@@ -80,13 +80,13 @@ describe("seed data", () => {
     expect(push.exercises.map(({ slug, sets, reps, rir }) => [slug, sets, reps, rir])).toEqual([
       ["press-inclinado-barra", 3, "8", 2],
       ["fondos-sentado-maquina", 3, "10", 2],
-      ["aperturas-maquina", 3, "8", 1],
       ["press-militar-barra-pie", 3, "6–8", 2],
+      ["aperturas-maquina", 3, "8", 1],
       ["elevaciones-laterales-maquina", 4, "12", 1],
       ["jalon-triceps-unilateral-polea", 3, "10", 2],
       ["triceps-cuerda-isometrico-polea", 2, "10", 3],
-      ["encogimientos-barra", 3, "10", 1],
-      ["elevaciones-piernas-l", 3, "8–12", 1],
+      ["encogimientos-barra", 5, "10", 1],
+      ["elevaciones-piernas-l", 4, "8–12", 1],
     ]);
     expect(EXERCISE_PARAMS["press-militar-barra-pie"]).toEqual({
       category: "COMPOUND_SECONDARY",
@@ -104,11 +104,52 @@ describe("seed data", () => {
     });
   });
 
-  it("plans 4 sets of standing calf raises on both leg days", () => {
-    for (const key of ["legsA", "legsB"]) {
-      const day = ROUTINE.find((d) => d.key === key)!;
-      expect(day.exercises.find((x) => x.slug === "elevacion-talones-de-pie")?.sets, key).toBe(4);
-    }
+  // Compounds before isolations, and enough sets for calves, abs and traps (55c).
+  it.each([
+    [
+      "legsA",
+      [
+        ["prensa-piernas", 4],
+        ["extension-cuadriceps", 4],
+        ["curl-femoral-sentado", 3],
+        ["aduccion-cadera-maquina", 4],
+        ["elevacion-talones-de-pie", 6],
+        ["elevaciones-laterales-maquina", 4],
+        ["hiperextensiones-banco-45", 3],
+        ["elevaciones-piernas-l", 4],
+        ["plancha", 4],
+      ],
+    ],
+    [
+      "upper",
+      [
+        ["press-inclinado-barra", 3],
+        ["remo-sentado-polea-barra-ancha", 3],
+        ["jalon-unilateral-arrodillado-polea", 3],
+        ["aperturas-maquina", 3],
+        ["elevaciones-laterales-maquina", 4],
+        ["face-pull-polea", 4],
+        ["encogimientos-barra", 5],
+        ["curl-bayesiano-polea", 3],
+        ["jalon-triceps-unilateral-polea", 3],
+      ],
+    ],
+    [
+      "legsB",
+      [
+        ["peso-muerto-rumano", 3],
+        ["prensa-pies-altos-separados", 4],
+        ["curl-femoral-sentado", 4],
+        ["extension-cuadriceps", 3],
+        ["abduccion-cadera-maquina", 4],
+        ["elevacion-talones-de-pie", 6],
+        ["elevaciones-laterales-maquina", 4],
+        ["elevaciones-piernas-l", 4],
+      ],
+    ],
+  ])("plans the order and sets of %s", (key, expected) => {
+    const day = ROUTINE.find((d) => d.key === key)!;
+    expect(day.exercises.map((x) => [x.slug, x.sets])).toEqual(expected);
   });
 
   it("keeps the replaced Push exercises in the catalog as retired", () => {
@@ -121,7 +162,7 @@ describe("seed data", () => {
     const legsA = ROUTINE.find((d) => d.key === "legsA")!;
     const slugs = legsA.exercises.map((x) => x.slug);
     expect(slugs).not.toContain("crunch-polea-arrodillado");
-    expect(legsA.exercises.find((x) => x.slug === "plancha")).toMatchObject({ sets: 3, reps: "30–45", rir: 2 });
+    expect(legsA.exercises.find((x) => x.slug === "plancha")).toMatchObject({ sets: 4, reps: "30–45", rir: 2 });
     expect(parseRepRange("30–45")).toEqual({ repMin: 30, repMax: 45 });
     expect(EXERCISE_PARAMS.plancha).toEqual({ category: "SMALL", equipment: "BODYWEIGHT" });
     expect(bySlug.get("crunch-polea-arrodillado")?.active ?? true).toBe(true);
