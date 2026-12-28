@@ -523,6 +523,14 @@ Solo el entreno funciona sin red. Reglas del servidor para la cola de la app:
   min; se guardan recortadas a la hora del servidor. Fuera de ese rango no es
   error: el servidor usa su hora (para una serie, la que ya tenía guardada si
   existe). Un formato inválido sí es `400`.
+- **`completedAt` decide el orden real de los ejercicios**, y con él la fatiga que
+  usa la siguiente `suggestion`. Se comparan las series hechas antes de cada
+  ejercicio con las que planea la rutina: con 6 o más de diferencia la sesión no
+  es comparable. Si se hizo donde tocaba en otro día de la rutina, se ignora: cada
+  día progresa con sus propias sesiones. Si llegó más cansado y rindió menos, repite el peso; si llegó más
+  fresco y tocó el tope, pide una sesión más antes de subir. Una última serie 1 o
+  2 reps por debajo del rango se tolera si hay otras dos en rango. Sin horas
+  se usa `order`.
 - **`finish` va al final** de la cola, con `finishedAt` del teléfono. Si se
   pierde la respuesta, reenviarlo devuelve `200` con la misma sesión.
 - **El descanso no se encola.** Una serie marcada sin red queda sin descanso

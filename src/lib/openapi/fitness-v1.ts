@@ -48,7 +48,7 @@ export const suggestionStatus = z
   .enum(["UP_WEIGHT", "ADD_REP", "HOLD", "DELOAD_LOAD", "STALLED"])
   .meta({
     description:
-      "`UP_WEIGHT`: subir peso. `ADD_REP`: una rep más. `HOLD`: repetir. `DELOAD_LOAD`: bajar un 10 %. `STALLED`: sin mejora en 5 sesiones.",
+      "`UP_WEIGHT`: subir peso. `ADD_REP`: una rep más. `HOLD`: repetir. `DELOAD_LOAD`: bajar un 10 %. `STALLED`: sin mejora en 5 sesiones comparables. Una sesión es comparable si las series hechas antes del ejercicio difieren en menos de 6 de las planeadas; cada día de la rutina progresa con las suyas. Llegar más cansado y rendir menos da `HOLD`; llegar más fresco al tope pide una sesión más antes de `UP_WEIGHT`. Se tolera la última serie 1 o 2 reps bajo el rango si hay otras dos en rango.",
   });
 
 const progressionSpeed = z.enum(["FAST", "NORMAL", "SLOW", "PROTECTED"]).meta({

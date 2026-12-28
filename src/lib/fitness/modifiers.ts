@@ -6,6 +6,7 @@ import {
   baseWeight,
   deloadWeight,
   fmtWeight,
+  relevantSessions,
   repeatLast,
   round2,
   shape,
@@ -69,7 +70,7 @@ export function suggestWithModifiers(
   context: ModifierContext,
 ): ModifiedSuggestion {
   const engine = suggestProgression(params, history);
-  const sessions = workingSessions(history);
+  const sessions = relevantSessions(params, history);
   const L = sessions[0] as HistorySession | undefined;
   const n = Math.max(0, params.plannedSets);
   const { returnSession, readiness, elbowPain } = context;
@@ -102,7 +103,7 @@ export function suggestWithModifiers(
     const rir = targetRir === null ? "" : `, RIR ${targetRir}`;
     // The percentages apply to the weight before the break, not to the reduced
     // one of an earlier return session with the same exercise.
-    const B = sessions.find((s) => !s.returning) ?? L;
+    const B = [...sessions, ...workingSessions(history)].find((s) => !s.returning) ?? L;
     const pct = RETURN_PCT[returnSession];
     const label = `Retorno ${returnSession}/3`;
     if (params.loadStep === null) {

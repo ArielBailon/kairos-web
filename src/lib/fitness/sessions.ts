@@ -6,7 +6,8 @@ import type { checklistItemInput, sessionUpdateInput } from "@/lib/validation/fi
 import { loadStepFor, restSecFor, sessionParamsFromExercise, sessionParamsFromRoutine } from "./params";
 import type { RestError, RestPlan, RestState, RestTimerDto } from "./rest-timer";
 import { getFitnessSettings } from "./settings";
-import { progressionInputs } from "./progression";
+import { MAX_SESSIONS, progressionInputs } from "./progression";
+import { HISTORY_ENTRY_SELECT, loadRoutineSlots, plannedFatigueOf, toProgressionHistory } from "./progression-history";
 import { nextReturnSession, suggestWithModifiers, type ModifiedSuggestion, type Readiness } from "./modifiers";
 import { detectPR, type LoggedSet } from "./records";
 import { nextReplacedFrom, substituteCandidates } from "./substitutes";
@@ -163,10 +164,15 @@ async function loadPrevious(sessionId: number, exerciseIds: number[]): Promise<M
   );
 }
 
-// Progression history (32b) by exercise id: the 5 newest COMPLETED sessions
+// Progression history (32b) by exercise id: the newest COMPLETED sessions
 // whose entry for the exercise has a completed set with reps > 0, read and
 // ordered like loadPrevious. Sessions in a deload week are left out (see inDeloadWeek).
-async function loadHistory(sessionId: number, exerciseIds: number[], deloadWeeks: { startDate: string }[]) {
+async function loadHistory(
+  sessionId: number,
+  exerciseIds: number[],
+  deloadWeeks: { startDate: string }[],
+  routine: ReturnType<typeof loadRoutineSlots>
+) {
   const workingSet = { completed: true, reps: { gt: 0 } };
   const rows = await prisma.exercise.findMany({
     where: { id: { in: exerciseIds } },
@@ -184,28 +190,12 @@ async function loadHistory(sessionId: number, exerciseIds: number[], deloadWeeks
           sets: { some: workingSet },
         },
         orderBy: [{ session: { date: "desc" } }, { session: { startedAt: "desc" } }],
-        take: 5,
-        select: {
-          session: { select: { returnSession: true } },
-          sets: { where: workingSet, orderBy: { setNumber: "asc" } },
-        },
+        take: MAX_SESSIONS,
+        select: HISTORY_ENTRY_SELECT,
       },
     },
   });
-  return new Map(
-    rows.map((x) => [
-      x.id,
-      x.sessionExercises.map((r) => ({
-        returning: r.session.returnSession !== null,
-        sets: r.sets.map((s) => ({
-          weightKg: num(s.weightKg),
-          reps: s.reps,
-          completed: s.completed,
-          rir: s.rir,
-        })),
-      })),
-    ])
-  );
+  return toProgressionHistory(new Map(rows.map((x) => [x.id, x.sessionExercises])), await routine);
 }
 
 // Seconds per completed set (34b) over the last 10 COMPLETED sessions other
@@ -263,10 +253,11 @@ async function toDto(row: SessionRow): Promise<SessionDto> {
   const weeks = prisma.deloadWeek
     .findMany({ select: { startDate: true } })
     .then((rows) => rows.map((w) => ({ startDate: toDateKey(w.startDate) })));
-  const [deloadWeeks, previous, history, settings, elbowPain, allExercises, paceSecPerSet] = await Promise.all([
+  const routine = loadRoutineSlots();
+  const [deloadWeeks, previous, history, settings, elbowPain, allExercises, paceSecPerSet, routineSlots] = await Promise.all([
     weeks,
     loadPrevious(row.id, inSession),
-    weeks.then((w) => loadHistory(row.id, inSession, w)),
+    weeks.then((w) => loadHistory(row.id, inSession, w, routine)),
     getFitnessSettings(),
     loadElbowPain(row.id),
     // Substitute candidates (34a): the whole catalog is small, one query.
@@ -274,6 +265,7 @@ async function toDto(row: SessionRow): Promise<SessionDto> {
       select: { id: true, name: true, muscles: true, active: true, substituteIds: true },
     }),
     loadPace(row.id),
+    routine,
   ]);
   const catalog = allExercises.map((x) => ({
     id: x.id,
@@ -325,6 +317,7 @@ async function toDto(row: SessionRow): Promise<SessionDto> {
         exercise: e.exercise,
         loadStep,
         plannedSets: e.sets.length,
+        plannedFatigue: plannedFatigueOf(routineSlots, row.routineDayId, e),
         history: history.get(e.exerciseId) ?? [],
       });
       return {

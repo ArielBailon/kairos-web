@@ -198,7 +198,7 @@ describe("deload weeks and the history", () => {
     const release = holdWeeks();
     const loading = loadSessionDto(1);
     await vi.waitFor(() =>
-      expect([...db.reads].sort()).toEqual(["catalog", "elbow", "pace", "previous", "settings"])
+      expect([...db.reads].sort()).toEqual(["catalog", "elbow", "pace", "previous", "routine", "settings"])
     );
     release();
     await loading;

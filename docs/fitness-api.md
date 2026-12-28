@@ -426,11 +426,26 @@ curl https://<tu-dominio>/api/v1/fitness/progression-status
   - `UP_WEIGHT`: subir peso y volver al mínimo del rango.
   - `ADD_REP`: mismo peso, una rep más por serie.
   - `HOLD`: repetir (primera vez, una sola sesión registrada, falta una
-    sesión en el tope, por debajo del rango, etc.). Con una sola sesión nunca
-    hay progresión: empieza con 2.
-  - `DELOAD_LOAD`: bajar el peso un 10 % (dos sesiones seguidas por debajo del
-    rango).
-  - `STALLED`: sin mejora del e1RM en 5 sesiones.
+    sesión en el tope, por debajo del rango, más fatiga de la planeada, etc.).
+    Con una sola sesión nunca hay progresión: empieza con 2.
+  - `DELOAD_LOAD`: bajar el peso un 10 % (dos sesiones comparables seguidas por
+    debajo del rango con el mismo peso).
+  - `STALLED`: sin mejora del e1RM en 5 sesiones comparables.
+- Orden real y fatiga: la fatiga previa de un ejercicio son las series de otros
+  ejercicios hechas antes de su primer ✓. Se compara con las que la rutina planea
+  antes de él:
+  - Menos de 6 series de diferencia: sesión comparable.
+  - Si la diferencia es solo porque otro día de la rutina lo pone en otra posición,
+    y se hizo donde tocaba, la sesión se ignora: cada día progresa con las suyas.
+  - 6 o más por encima (llegaste más cansado): si rindió menos, `HOLD`, y esa
+    sesión no cuenta para `DELOAD_LOAD` ni `STALLED`. Si llegó al tope, sube
+    normal.
+  - 6 o más por debajo (llegaste más fresco): en el tope hace falta una sesión
+    más antes de `UP_WEIGHT`.
+- Por debajo del rango: alguna serie bajo el mínimo del día en que se hizo. No
+  cuenta si solo es la última, por 1 o 2 reps, y hay al menos otras dos en rango.
+  Si el RIR de la última serie quedó por encima del objetivo, se repite el peso
+  sin contarla como sesión mala.
 - `suggestion.sets[].weightKg` es `null` la primera vez (sin peso de
   referencia).
 - La sugerencia **no** aplica los ajustes del día (check de estado, retorno,

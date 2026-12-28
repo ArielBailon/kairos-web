@@ -275,6 +275,28 @@ describe("suggestWithModifiers - readiness", () => {
   });
 });
 
+describe("suggestWithModifiers - an exercise on two routine days (F-02)", () => {
+  // Next is the day that plans it after 11 sets; the newest session is the other day's.
+  const next = P({ plannedFatigue: 11 });
+  const early = { ...sess(60, [10, 10, 10]), fatigue: 4, dayPlan: 4 };
+  const late = { ...sess(50, [10, 9, 8]), fatigue: 11, dayPlan: 11 };
+  const h = [early, late, early, late];
+
+  it("repeats or lowers the weight of its own day", () => {
+    const low = suggestWithModifiers(next, h, C({ readiness: { sleep: 2, energy: 3, pain: 1 } }));
+    expect(weights(low)).toEqual([50, 50, 50]);
+    const severe = suggestWithModifiers(next, h, C({ readiness: { sleep: 1, energy: 3, pain: 1 } }));
+    expect(weights(severe)).toEqual([45, 45, 45]);
+    expect(weights(suggestWithModifiers(next, h, C({ deload: true })))).toEqual([45, 45, 45]);
+  });
+
+  it("return uses its own weight before the break, or the other day's when it has none", () => {
+    const back = { ...sess(42.5, [8, 8, 8]), fatigue: 11, dayPlan: 11, returning: true };
+    expect(weights(suggestWithModifiers(next, [back, ...h], C({ returnSession: 3 })))).toEqual([50, 50, 50]);
+    expect(weights(suggestWithModifiers(next, [back, early], C({ returnSession: 3 })))).toEqual([60, 60, 60]);
+  });
+});
+
 describe("suggestWithModifiers - precedence", () => {
   const PR = P({ speed: "PROTECTED" });
 

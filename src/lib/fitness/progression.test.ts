@@ -94,14 +94,14 @@ describe("suggestProgression - core rules", () => {
   });
 
   it("HOLD the first time a set falls below repMin", () => {
-    const s = suggestProgression(P(), [sess(60, [9, 8, 7]), sess(57.5, [12, 12, 12])]);
+    const s = suggestProgression(P(), [sess(60, [9, 7, 7]), sess(57.5, [12, 12, 12])]);
     expect(s.status).toBe("HOLD");
-    expect(reps(s)).toEqual([9, 8, 7]);
+    expect(reps(s)).toEqual([9, 7, 7]);
     expect(s.reason).toContain("8 reps");
   });
 
   it("DELOAD after two sessions below at the same weight", () => {
-    const s = suggestProgression(P(), [sess(60, [9, 8, 7]), sess(60, [8, 7, 7])]);
+    const s = suggestProgression(P(), [sess(60, [9, 7, 7]), sess(60, [8, 7, 7])]);
     expect(s.status).toBe("DELOAD_LOAD");
     expect(weights(s)).toEqual([52.5, 52.5, 52.5]);
     expect(reps(s)).toEqual([8, 8, 8]);
@@ -271,9 +271,329 @@ describe("suggestProgression - modifiers and STALLED", () => {
     expect(suggestProgression(P(), one(sess(60, [10, 9, 8]))).reason).toBe(
       "Suma una rep por serie con 60 kg (hasta 12).",
     );
-    expect(suggestProgression(P(), [sess(60, [9, 8, 7]), sess(60, [8, 7, 7])]).reason).toBe(
-      "Dos sesiones por debajo de 8 reps con 60 kg: baja a 52.5 kg y vuelve a 8 reps.",
+    expect(suggestProgression(P(), [sess(60, [9, 7, 7]), sess(60, [8, 7, 7])]).reason).toBe(
+      "Dos sesiones por debajo del rango con 60 kg: baja a 52.5 kg y vuelve a 8 reps.",
     );
+  });
+});
+
+// Range 8-10 (a routine "8"), target RIR 2.
+describe("suggestProgression - what counts as a failed session (55a)", () => {
+  const R = (over: Partial<ProgressionParams> = {}) => P({ repMax: 10, ...over });
+  const twice = (s: HistorySession) => [s, s];
+
+  it("tolerates a last set 1 or 2 reps short, even two sessions in a row", () => {
+    for (const last of [7, 6]) {
+      for (const history of [one(sess(60, [10, 9, last])), twice(sess(60, [10, 9, last]))]) {
+        const s = suggestProgression(R(), history);
+        expect(s.status).toBe("ADD_REP");
+        expect(weights(s)).toEqual([60, 60, 60]);
+        expect(reps(s)).toEqual([10, 10, last + 1]);
+      }
+    }
+  });
+
+  it("does not tolerate 3 reps short, another set short, or only one set in range", () => {
+    for (const r of [[10, 9, 5], [10, 7, 7], [7, 9, 9], [10, 7]]) {
+      expect(suggestProgression(R(), one(sess(60, r))).status, String(r)).toBe("HOLD");
+      expect(suggestProgression(R(), twice(sess(60, r))).status, String(r)).toBe("DELOAD_LOAD");
+    }
+  });
+
+  it("two sessions short from the first set lower the weight", () => {
+    const s = suggestProgression(R(), [sess(60, [7, 6, 6]), sess(60, [7, 7, 6])]);
+    expect(s.status).toBe("DELOAD_LOAD");
+    expect(weights(s)).toEqual([52.5, 52.5, 52.5]);
+  });
+
+  it("a RIR above the target means stopping early: repeat, never lower", () => {
+    const s = suggestProgression(R(), twice(sess(60, [7, 6, 6], 3)));
+    expect(s.status).toBe("HOLD");
+    expect(weights(s)).toEqual([60, 60, 60]);
+    expect(s.reason).toBe("Paraste con RIR 3 (objetivo 2): repite 60 kg y completa el rango.");
+  });
+
+  it("a RIR at or below the target, or not recorded, counts", () => {
+    for (const rir of [2, 0, null]) {
+      expect(suggestProgression(R(), twice(sess(60, [7, 6, 6], rir))).status).toBe("DELOAD_LOAD");
+    }
+  });
+
+  it("judges the RIR with that day's target", () => {
+    const s = { ...sess(60, [7, 6, 6], 2), targetRir: 1 };
+    expect(suggestProgression(R(), twice(s)).reason).toBe(
+      "Paraste con RIR 2 (objetivo 1): repite 60 kg y completa el rango.",
+    );
+  });
+
+  it("judges the floor with that day's range and the top with the next one", () => {
+    const next = P({ repMin: 10, repMax: 12 });
+    const eights = { ...sess(60, [8, 8, 8]), repMin: 8 };
+    expect(suggestProgression(next, twice(eights)).status).toBe("ADD_REP");
+    expect(suggestProgression(next, twice(sess(60, [8, 8, 8]))).status).toBe("DELOAD_LOAD");
+    // 10 was that day's top, not the next one's.
+    expect(suggestProgression(next, one({ ...sess(60, [10, 10, 10]), repMin: 8 })).status).toBe("ADD_REP");
+    expect(suggestProgression(next, one({ ...sess(60, [12, 12, 12]), repMin: 8 })).status).toBe("UP_WEIGHT");
+  });
+
+  it("names that day's floor in the reason", () => {
+    const s = suggestProgression(P({ repMin: 10 }), one({ ...sess(60, [8, 7, 7]), repMin: 8 }));
+    expect(s.reason).toBe("Por debajo de 8 reps: repite 60 kg y completa el rango.");
+  });
+});
+
+// Planned after 9 sets: 15 or more is tired, 3 or fewer is fresh.
+describe("suggestProgression - real order and fatigue (55a)", () => {
+  const R = (over: Partial<ProgressionParams> = {}) => P({ repMax: 10, plannedFatigue: 9, ...over });
+  const planned = (s: HistorySession): HistorySession => ({ ...s, fatigue: 9 });
+  const tired = (s: HistorySession): HistorySession => ({ ...s, fatigue: 15 });
+  const fresh = (s: HistorySession): HistorySession => ({ ...s, fatigue: 3 });
+
+  it("the same work gives another suggestion with another fatigue", () => {
+    const before = planned(sess(60, [10, 9, 8]));
+    const less = sess(60, [9, 8, 8]);
+    expect(suggestProgression(R(), [planned(less), before]).status).toBe("ADD_REP");
+    expect(suggestProgression(R(), [tired(less), before]).status).toBe("HOLD");
+
+    const top = sess(60, [10, 10, 10]);
+    expect(suggestProgression(R(), [planned(top), before]).status).toBe("UP_WEIGHT");
+    expect(suggestProgression(R(), [fresh(top), before]).status).toBe("HOLD");
+  });
+
+  it("5 sets of difference change nothing", () => {
+    const before = planned(sess(60, [10, 9, 8]));
+    expect(suggestProgression(R(), [{ ...sess(60, [9, 8, 8]), fatigue: 14 }, before]).status).toBe("ADD_REP");
+    expect(suggestProgression(R(), [{ ...sess(60, [10, 10, 10]), fatigue: 4 }, before]).status).toBe("UP_WEIGHT");
+  });
+
+  it("without a planned position the fatigue is not compared", () => {
+    const h = [tired(sess(60, [7, 6, 6])), tired(sess(60, [7, 6, 6]))];
+    expect(suggestProgression(R({ plannedFatigue: null }), h).status).toBe("DELOAD_LOAD");
+  });
+
+  it("tired and short of the range: repeats the last normal session", () => {
+    const s = suggestProgression(R(), [tired(sess(60, [7, 6, 5])), planned(sess(60, [9, 9, 8]))]);
+    expect(s.status).toBe("HOLD");
+    expect(weights(s)).toEqual([60, 60, 60]);
+    expect(reps(s)).toEqual([9, 9, 8]);
+    expect(s.reason).toBe("Lo hiciste más tarde, con más fatiga: repite 60 kg.");
+  });
+
+  it("the weight lowered for being tired goes back to the normal one", () => {
+    // Even at the top with the lower weight.
+    for (const r of [[9, 9, 8], [10, 10, 10]]) {
+      const s = suggestProgression(R(), [tired(sess(55, r)), planned(sess(60, [9, 9, 8]))]);
+      expect(s.status).toBe("HOLD");
+      expect(weights(s)).toEqual([60, 60, 60]);
+    }
+  });
+
+  it("tired after going up: the new weight is kept", () => {
+    const s = suggestProgression(R(), [tired(sess(62.5, [7, 6, 5])), planned(sess(60, [10, 10, 10]))]);
+    expect(s.status).toBe("HOLD");
+    expect(weights(s)).toEqual([62.5, 62.5, 62.5]);
+    expect(s.reason).toBe("Lo hiciste más tarde, con más fatiga: repite 62.5 kg.");
+  });
+
+  it("tired without a normal session to compare: repeats itself", () => {
+    const s = suggestProgression(R(), [tired(sess(60, [7, 6, 5])), tired(sess(60, [7, 6, 5]))]);
+    expect(s.status).toBe("HOLD");
+    expect(weights(s)).toEqual([60, 60, 60]);
+  });
+
+  it("tired but at the top goes up as usual", () => {
+    const s = suggestProgression(R(), [tired(sess(60, [10, 10, 10])), planned(sess(60, [10, 9, 9]))]);
+    expect(s.status).toBe("UP_WEIGHT");
+    expect(weights(s)).toEqual([62.5, 62.5, 62.5]);
+  });
+
+  it("tired without doing less progresses as usual", () => {
+    const h = [tired(sess(60, [10, 9, 8])), planned(sess(60, [9, 9, 8]))];
+    expect(suggestProgression(R(), h).status).toBe("ADD_REP");
+  });
+
+  it("tired never lowers the weight, however many times", () => {
+    const bad = tired(sess(60, [7, 6, 5]));
+    expect(suggestProgression(R(), [bad, bad, bad, planned(sess(60, [9, 9, 8]))]).status).toBe("HOLD");
+  });
+
+  it("skips the tired session between two failed ones", () => {
+    const bad = planned(sess(60, [7, 6, 6]));
+    const h = [bad, tired(sess(60, [6, 6, 5])), bad];
+    expect(suggestProgression(R(), h).status).toBe("DELOAD_LOAD");
+    // One failed session and a tired one are not two.
+    expect(suggestProgression(R(), [bad, tired(sess(60, [6, 6, 5])), planned(sess(60, [9, 9, 9]))]).status).toBe(
+      "HOLD",
+    );
+  });
+
+  it("skips the fresh day of an exercise that alternates two positions", () => {
+    const bad = planned(sess(60, [7, 6, 6]));
+    const good = fresh(sess(65, [9, 9, 9]));
+    const s = suggestProgression(R(), [good, bad, good, bad]);
+    expect(s.status).toBe("DELOAD_LOAD");
+    expect(weights(s)).toEqual([52.5, 52.5, 52.5]);
+  });
+
+  it("fresh at the top: one more session, then up", () => {
+    const top = sess(60, [10, 10, 10]);
+    const first = suggestProgression(R(), [fresh(top), planned(sess(60, [10, 9, 9]))]);
+    expect(first.status).toBe("HOLD");
+    expect(first.reason).toBe("Lo hiciste antes, con menos fatiga: repite 60 kg una sesión más antes de subir.");
+    expect(suggestProgression(R(), [fresh(top), fresh(top)]).status).toBe("UP_WEIGHT");
+    expect(suggestProgression(R(), [planned(top), fresh(top)]).status).toBe("UP_WEIGHT");
+  });
+
+  for (const speed of ["SLOW", "PROTECTED"] as const) {
+    it(`${speed} still needs two sessions at the top, not three`, () => {
+      const top = sess(60, [10, 10, 10]);
+      const below = planned(sess(60, [10, 9, 9]));
+      expect(suggestProgression(R({ speed }), [fresh(top), below]).status).toBe("HOLD");
+      expect(suggestProgression(R({ speed }), [planned(top), below]).status).toBe("HOLD");
+      expect(suggestProgression(R({ speed }), [fresh(top), planned(top), below]).status).toBe("UP_WEIGHT");
+      // A tired session short of the top does not break the pair.
+      const h = [planned(top), tired(sess(60, [8, 8, 8])), planned(top), below];
+      expect(suggestProgression(R({ speed }), h).status).toBe("UP_WEIGHT");
+    });
+  }
+
+  const flat = planned(sess(60, [9, 9, 8]));
+
+  it("STALLED counts 5 comparable sessions and skips the tired ones", () => {
+    const worse = tired(sess(60, [8, 8, 8]));
+    expect(suggestProgression(R(), [flat, worse, flat, worse, flat, flat]).status).toBe("ADD_REP");
+    expect(suggestProgression(R(), [flat, worse, flat, worse, flat, flat, flat]).status).toBe("STALLED");
+  });
+
+  it("a gain when tired clears the stall, a gain when fresh does not", () => {
+    const better = sess(60, [10, 9, 9]);
+    expect(suggestProgression(R(), [flat, tired(better), flat, flat, flat, flat]).status).toBe("ADD_REP");
+    expect(suggestProgression(R(), [flat, fresh(better), flat, flat, flat, flat]).status).toBe("STALLED");
+  });
+
+  it("a return session in between still pauses the stall (F-21)", () => {
+    const back = { ...tired(sess(50, [9, 9, 8])), returning: true };
+    expect(suggestProgression(R(), [flat, flat, back, flat, flat, flat]).status).toBe("ADD_REP");
+  });
+
+  it("a return session is lighter on purpose: it is not a tired one", () => {
+    const back = { ...tired(sess(55, [9, 9, 8])), returning: true };
+    const s = suggestProgression(R(), [back, flat]);
+    expect(s.status).toBe("ADD_REP");
+    expect(weights(s)).toEqual([55, 55, 55]);
+  });
+
+  it("one session only never progresses, whatever its fatigue", () => {
+    for (const mark of [planned, tired, fresh]) {
+      const s = suggestProgression(R(), [mark(sess(60, [10, 10, 10]))]);
+      expect(s.status).toBe("HOLD");
+      expect(s.reason).toMatch(/^Primera sesión registrada/);
+    }
+  });
+
+  it("PROTECTED with a RIR below the target keeps its own rule when tired", () => {
+    const h = [tired(sess(55, [8, 8, 7], 1)), planned(sess(60, [9, 9, 8], 2))];
+    expect(suggestProgression(R({ speed: "PROTECTED" }), h).reason).toMatch(/^Protegido: RIR 1/);
+  });
+
+  it("reads at most 10 sessions", () => {
+    const t = tired(sess(60, [8, 8, 8]));
+    const h = [flat, flat, flat, flat, t, t, t, t, t, t];
+    expect(suggestProgression(R(), [...h.slice(0, 9), flat]).status).toBe("STALLED");
+    expect(suggestProgression(R(), [...h, flat]).status).toBe("ADD_REP");
+  });
+});
+
+// Leg extension: Legs A plans it after 4 sets, Legs B after 11.
+describe("suggestProgression - one exercise on two routine days (F-02)", () => {
+  const nextA = P({ repMax: 10, plannedFatigue: 4 });
+  const nextB = P({ repMax: 10, plannedFatigue: 11 });
+  const a = (weightKg: number, r: number[]): HistorySession => ({ ...sess(weightKg, r), fatigue: 4, dayPlan: 4 });
+  const b = (weightKg: number, r: number[]): HistorySession => ({ ...sess(weightKg, r), fatigue: 11, dayPlan: 11 });
+
+  it("the fresh day goes up although the tired day did less", () => {
+    const s = suggestProgression(nextA, [b(45, [9, 9, 9]), a(45, [10, 10, 10]), b(45, [9, 9, 8]), a(45, [10, 9, 9])]);
+    expect(s.status).toBe("UP_WEIGHT");
+    expect(weights(s)).toEqual([47.5, 47.5, 47.5]);
+  });
+
+  it("the fresh day adds a rep to its own last session", () => {
+    const s = suggestProgression(nextA, [b(45, [8, 8, 8]), a(45, [9, 9, 8]), b(45, [8, 8, 8]), a(45, [9, 8, 8])]);
+    expect(s.status).toBe("ADD_REP");
+    expect(reps(s)).toEqual([10, 10, 9]);
+  });
+
+  it("the tired day follows its own weight, not the fresh one", () => {
+    const s = suggestProgression(nextB, [a(47.5, [10, 10, 10]), b(42.5, [9, 9, 8]), a(47.5, [9, 9, 9])]);
+    expect(s.status).toBe("ADD_REP");
+    expect(weights(s)).toEqual([42.5, 42.5, 42.5]);
+  });
+
+  it("a real change of order still repeats the weight", () => {
+    const late = { ...sess(45, [8, 8, 8]), fatigue: 11, dayPlan: 4 };
+    const s = suggestProgression(nextA, [late, b(45, [8, 8, 8]), a(45, [9, 9, 8])]);
+    expect(s.status).toBe("HOLD");
+    expect(s.reason).toBe("Lo hiciste más tarde, con más fatiga: repite 45 kg.");
+  });
+
+  it("the first time on a day starts from the other day's sessions", () => {
+    const s = suggestProgression(nextB, [a(45, [9, 9, 8]), a(45, [9, 8, 8])]);
+    expect(s.status).toBe("ADD_REP");
+    expect(weights(s)).toEqual([45, 45, 45]);
+  });
+
+  it("one session per day is enough history to progress", () => {
+    expect(suggestProgression(nextA, [b(45, [8, 8, 8]), a(45, [9, 9, 8])]).status).toBe("ADD_REP");
+  });
+
+  it("a return session on the other day still pauses the stall (F-21)", () => {
+    const flat = a(45, [9, 9, 8]);
+    const other = b(45, [8, 8, 8]);
+    const h = [flat, other, flat, other, flat, other, flat, other, flat];
+    expect(suggestProgression(nextA, h).status).toBe("STALLED");
+    const back = h.map((s, i) => (i === 1 ? { ...s, returning: true } : s));
+    expect(suggestProgression(nextA, back).status).toBe("ADD_REP");
+  });
+});
+
+describe("suggestProgression - after lowering the weight (F-01)", () => {
+  const R = P({ repMax: 10, plannedFatigue: 9 });
+  const failed = [
+    { ...sess(70, [7, 6, 6]), fatigue: 9 },
+    { ...sess(70, [7, 6, 6]), fatigue: 9 },
+  ];
+  const at = (fatigue: number, r: number[], weightKg = 62.5): HistorySession => ({ ...sess(weightKg, r), fatigue });
+
+  it("a tired session continues from the lowered weight", () => {
+    const inRange = suggestProgression(R, [at(15, [9, 9, 8]), ...failed]);
+    expect(inRange.status).toBe("ADD_REP");
+    expect(weights(inRange)).toEqual([62.5, 62.5, 62.5]);
+
+    const top = suggestProgression(R, [at(15, [10, 10, 10]), ...failed]);
+    expect(top.status).toBe("UP_WEIGHT");
+    expect(weights(top)).toEqual([65, 65, 65]);
+
+    const short = suggestProgression(R, [at(15, [8, 7, 6]), ...failed]);
+    expect(short.status).toBe("HOLD");
+    expect(short.reason).toBe("Lo hiciste más tarde, con más fatiga: repite 62.5 kg.");
+  });
+
+  it("a fresh session does not lower it again", () => {
+    const once = suggestProgression(R, [at(3, [10, 10, 10]), ...failed]);
+    expect(once.status).toBe("HOLD");
+    expect(weights(once)).toEqual([62.5, 62.5, 62.5]);
+    const twice = suggestProgression(R, [at(3, [10, 10, 10]), at(3, [10, 10, 10]), ...failed]);
+    expect(twice.status).toBe("UP_WEIGHT");
+    expect(weights(twice)).toEqual([65, 65, 65]);
+  });
+
+  it("stays done after climbing back to the failed weight", () => {
+    const h = [at(3, [9, 9, 8], 70), at(3, [10, 10, 10]), ...failed];
+    expect(suggestProgression(R, h).status).toBe("ADD_REP");
+  });
+
+  it("is still suggested when the weight was not lowered", () => {
+    expect(suggestProgression(R, [at(3, [9, 9, 8], 70), ...failed]).status).toBe("DELOAD_LOAD");
   });
 });
 
@@ -326,6 +646,19 @@ describe("progressionInputs", () => {
       history: [{ returning: true, sets }, { returning: false, sets }, { sets }],
     });
     expect(out.history.map((h) => h.returning)).toEqual([true, undefined, undefined]);
+  });
+
+  it("passes the planned and real fatigue and each day's own range", () => {
+    const out = progressionInputs({
+      session: exercise,
+      exercise,
+      loadStep: 2.5,
+      plannedSets: 3,
+      plannedFatigue: 9,
+      history: [{ fatigue: 15, dayPlan: 12, repMin: 8, targetRir: 2, sets: [] }],
+    });
+    expect(out.params.plannedFatigue).toBe(9);
+    expect(out.history[0]).toMatchObject({ fatigue: 15, dayPlan: 12, repMin: 8, targetRir: 2 });
   });
 
   it("falls back per field to the exercise defaults", () => {

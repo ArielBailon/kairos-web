@@ -466,3 +466,15 @@
           obligatorios. Pensada para guardar rápido: pegar el link, elegir
           tipo y listo. Solo acepta links `http` y `https`, y se abren en una
           pestaña nueva.
+- [ ] 55. Progresión con orden real y fatiga - la sugerencia de la
+      próxima sesión toma en cuenta el orden en que se hicieron los
+      ejercicios y la fatiga acumulada. Sin migración ni cambios en la
+      forma de la API.
+    - [x] 55a. Orden y fatiga en peso y reps - fatiga previa según la
+          hora de cada ✓, última serie tolerada, sesiones comparables y
+          las mismas reglas en sesión, resumen y estado de progresión.
+    - [ ] 55b. Número de series - quitar, devolver o añadir una serie
+          por ejercicio y día, dentro de los límites de MAV.
+    - [ ] 55c. Nuevo orden de la rutina - compuestos antes que
+          aislados en Push, Upper y Legs B. El seed contra datos
+          reales se corre solo con permiso.

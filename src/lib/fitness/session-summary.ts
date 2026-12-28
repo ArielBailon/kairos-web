@@ -6,7 +6,14 @@ import { prisma } from "@/lib/prisma";
 import { inDeloadWeek } from "./deload";
 import { formatSet } from "./format";
 import { loadStepFor, restSecFor } from "./params";
-import { progressionInputs, suggestProgression, type SuggestionStatus } from "./progression";
+import { MAX_SESSIONS, progressionInputs, suggestProgression, type SuggestionStatus } from "./progression";
+import {
+  HISTORY_ENTRY_SELECT,
+  loadRoutineSlots,
+  plannedFatigueOf,
+  toProgressionHistory,
+  type HistoryEntry,
+} from "./progression-history";
 import { getFitnessSettings } from "./settings";
 import { walkOf, type Walk } from "./walk";
 import { compareTonnage, formatSuggested, restSummary, tonnage, type TonnageComparison } from "./summary";
@@ -79,11 +86,12 @@ export async function loadSessionSummary(
 
   // Next targets: the engine with this session as the newest history entry
   // (after a deload session, they continue from the weight before that week).
-  // One query for all exercises: their 5 newest completed entries up to this
+  // One query for all exercises: their newest completed entries up to this
   // session, without the ones in a deload week.
   const exerciseIds = [...new Set(row.exercises.map((e) => e.exerciseId))];
-  const [weeks, entries] = await Promise.all([
+  const [weeks, routineSlots, entries] = await Promise.all([
     prisma.deloadWeek.findMany({ select: { startDate: true } }),
+    loadRoutineSlots(),
     prisma.sessionExercise.findMany({
       where: {
         exerciseId: { in: exerciseIds },
@@ -93,27 +101,18 @@ export async function loadSessionSummary(
       orderBy: [{ session: { date: "desc" } }, { session: { startedAt: "desc" } }],
       select: {
         exerciseId: true,
-        session: { select: { date: true, returnSession: true } },
-        sets: { where: { completed: true, reps: { gt: 0 } }, orderBy: { setNumber: "asc" } },
+        ...HISTORY_ENTRY_SELECT,
       },
     }),
   ]);
   const deloadWeeks = weeks.map((w) => ({ startDate: toDateKey(w.startDate) }));
-  const historyByExercise = new Map<
-    number,
-    { sets: { weightKg: number | null; reps: number | null; completed: boolean; rir: number | null }[]; returning?: boolean }[]
-  >();
+  const picked = new Map<number, HistoryEntry[]>();
   for (const entry of entries) {
-    const list = historyByExercise.get(entry.exerciseId) ?? [];
-    if (list.length < 5 && !inDeloadWeek(toDateKey(entry.session.date), deloadWeeks)) {
-      list.push({
-        sets: entry.sets.map((s) => ({ weightKg: num(s.weightKg), reps: s.reps, completed: s.completed, rir: s.rir })),
-        // Return sessions (33) pause the stall rule (F-21).
-        ...(entry.session.returnSession !== null && { returning: true }),
-      });
-    }
-    historyByExercise.set(entry.exerciseId, list);
+    const list = picked.get(entry.exerciseId) ?? [];
+    if (list.length < MAX_SESSIONS && !inDeloadWeek(toDateKey(entry.session.date), deloadWeeks)) list.push(entry);
+    picked.set(entry.exerciseId, list);
   }
+  const historyByExercise = await toProgressionHistory(picked, routineSlots);
 
   const next = row.exercises.map((e) => {
     const inputs = progressionInputs({
@@ -121,6 +120,7 @@ export async function loadSessionSummary(
       exercise: e.exercise,
       loadStep: loadStepFor({ loadStep: num(e.exercise.loadStep), equipment: e.exercise.equipment }, settings),
       plannedSets: e.sets.length,
+      plannedFatigue: plannedFatigueOf(routineSlots, row.routineDayId, e),
       history: historyByExercise.get(e.exerciseId) ?? [],
     });
     const s = suggestProgression(inputs.params, inputs.history);
