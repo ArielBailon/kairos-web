@@ -13,7 +13,6 @@ import {
   isOnTheHour,
   toMinutes,
 } from "@/lib/blocks";
-import { DEFAULT_END, DEFAULT_START } from "@/lib/default-blocks";
 
 interface PresetData {
   id: number;
@@ -31,11 +30,14 @@ const BUTTON_CLASS =
   "min-h-11 rounded-md border border-muted px-4 text-sm font-semibold transition-colors enabled:hover:border-accent disabled:opacity-50";
 const OPTION_CLASS = "bg-surface text-left text-sm text-foreground";
 
-// Rows shown: the usual day range, widened to cover any block outside it.
+const FIRST_ROW = "06:30";
+const LAST_ROW = "23:30";
+
+// Rows shown: FIRST_ROW to LAST_ROW, widened to cover any block outside them.
 function rowTimes(blocks: PresetData["blocks"]) {
   const minutes = blocks.map((b) => toMinutes(b.startTime));
-  const start = Math.min(toMinutes(DEFAULT_START), ...minutes);
-  const end = Math.max(toMinutes(DEFAULT_END), ...minutes);
+  const start = Math.min(toMinutes(FIRST_ROW), ...minutes);
+  const end = Math.max(toMinutes(LAST_ROW), ...minutes);
   return buildBlockTimes(fromMinutes(start), fromMinutes(end));
 }
 

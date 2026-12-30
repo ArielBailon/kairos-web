@@ -3,8 +3,9 @@
 
 import type { BlockTag } from "@/lib/block-tags";
 
-export const DEFAULT_START = "06:30";
-export const DEFAULT_END = "23:30";
+// Range the Hoy screen proposes for a day without a plan.
+export const DEFAULT_START = "07:00";
+export const DEFAULT_END = "23:00";
 
 // Type aliases (not interfaces) so they are assignable to Prisma JSON input.
 export type DefaultBlock = {

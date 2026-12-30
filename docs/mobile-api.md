@@ -784,7 +784,7 @@ días pasados.
 ```
 
 - Sin plan: `generated: false`, `blocks: []` y el rango por defecto
-  (`06:30`–`23:30`).
+  (`07:00`–`23:00`).
 - `blocks` en orden de `startTime`; `tag` es `DEEP`, `GYM`, `WALK`,
   `JOB_HUNTING`, `SCREENS_OFF` o `null`.
 - `focusSession`: la sesión de foco activa (`FocusSessionDto`, ver Foco) o

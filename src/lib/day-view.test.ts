@@ -61,8 +61,8 @@ describe("toDayDto", () => {
       isToday: false,
       generated: false,
       closed: false,
-      startTime: "06:30",
-      endTime: "23:30",
+      startTime: "07:00",
+      endTime: "23:00",
       blocks: [],
     });
   });

@@ -70,7 +70,7 @@ headline is **"Hoy" as block planning (13)**.
 18. **Etiquetas de bloque** - optional auto-saved tag per block in "Hoy".
 19. **Bloques por defecto al generar el día** - "Generar día" preloads a
     routine by weekday only into empty blocks inside the range. Default range
-    06:30-23:30 every day.
+    07:00-23:00 every day.
 20. **Motor de reglas y vista Winter Arc** - *removed in 53.*
 21. **API de lectura** - read-only `GET /api/days?from&to` (days with blocks,
     tags, misc tasks and focus sessions, max 120 days).
