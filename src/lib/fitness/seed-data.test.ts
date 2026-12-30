@@ -79,9 +79,9 @@ describe("seed data", () => {
     const push = ROUTINE.find((d) => d.key === "push")!;
     expect(push.exercises.map(({ slug, sets, reps, rir }) => [slug, sets, reps, rir])).toEqual([
       ["press-inclinado-barra", 3, "8", 2],
-      ["fondos-sentado-maquina", 3, "10", 2],
-      ["press-militar-barra-pie", 3, "6–8", 2],
       ["aperturas-maquina", 3, "8", 1],
+      ["press-militar-barra-pie", 3, "6–8", 2],
+      ["fondos-sentado-maquina", 3, "10", 2],
       ["elevaciones-laterales-maquina", 4, "12", 1],
       ["jalon-triceps-unilateral-polea", 3, "10", 2],
       ["triceps-cuerda-isometrico-polea", 2, "10", 3],
@@ -104,7 +104,7 @@ describe("seed data", () => {
     });
   });
 
-  // Compounds before isolations, and enough sets for calves, abs and traps (55c).
+  // Compounds before isolations, and enough sets for abs and traps (55c).
   it.each([
     [
       "legsA",
@@ -113,9 +113,8 @@ describe("seed data", () => {
         ["extension-cuadriceps", 4],
         ["curl-femoral-sentado", 3],
         ["aduccion-cadera-maquina", 4],
-        ["elevacion-talones-de-pie", 6],
+        ["elevacion-talones-de-pie", 5],
         ["elevaciones-laterales-maquina", 4],
-        ["hiperextensiones-banco-45", 3],
         ["elevaciones-piernas-l", 4],
         ["plancha", 4],
       ],
@@ -142,7 +141,7 @@ describe("seed data", () => {
         ["curl-femoral-sentado", 4],
         ["extension-cuadriceps", 3],
         ["abduccion-cadera-maquina", 4],
-        ["elevacion-talones-de-pie", 6],
+        ["elevacion-talones-de-pie", 5],
         ["elevaciones-laterales-maquina", 4],
         ["elevaciones-piernas-l", 4],
       ],
@@ -150,6 +149,20 @@ describe("seed data", () => {
   ])("plans the order and sets of %s", (key, expected) => {
     const day = ROUTINE.find((d) => d.key === key)!;
     expect(day.exercises.map((x) => [x.slug, x.sets])).toEqual(expected);
+  });
+
+  it("swaps the pulldown for the close supinated grip on Pull", () => {
+    const pull = ROUTINE.find((d) => d.key === "pull")!;
+    expect(pull.exercises[1]).toMatchObject({ slug: "jalon-pecho-maquina-cerrado-supino", sets: 3, reps: "10", rir: 2 });
+  });
+
+  it("keeps the exercises taken out of Pull and Legs A as alternatives only", () => {
+    const planned = ROUTINE.flatMap((d) => d.exercises.map((x) => x.slug));
+    for (const slug of ["jalon-pecho-maquina", "hiperextensiones-banco-45"]) {
+      expect(planned).not.toContain(slug);
+      expect(bySlug.has(slug), slug).toBe(true);
+      expect(bySlug.get(slug)?.active ?? true, slug).toBe(true);
+    }
   });
 
   it("keeps the replaced Push exercises in the catalog as retired", () => {
@@ -180,7 +193,7 @@ describe("seed data", () => {
   });
 
   it("goes up one step at a time where the steps are 5 kg or more", () => {
-    for (const slug of ["jalon-pecho-maquina", "prensa-piernas", "extension-cuadriceps", "curl-femoral-sentado"]) {
+    for (const slug of ["jalon-pecho-maquina-cerrado-supino", "prensa-piernas", "extension-cuadriceps", "curl-femoral-sentado"]) {
       expect(EXERCISE_PARAMS[slug].speed ?? "NORMAL", slug).toBe("NORMAL");
     }
   });

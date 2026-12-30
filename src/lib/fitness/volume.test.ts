@@ -28,8 +28,8 @@ describe("plannedVolume", () => {
     expect(planned.deltLat).toBe(17.5);
   });
 
-  it("reaches the low end of MAV for calves, abs and traps (55c)", () => {
-    expect(planned).toMatchObject({ pantorrilla: 12, abdomen: 16, trapecio: 12 });
+  it("reaches the low end of MAV for abs and traps (55c), with 10 sets for calves", () => {
+    expect(planned).toMatchObject({ pantorrilla: 10, abdomen: 16, trapecio: 12 });
   });
 });
 
