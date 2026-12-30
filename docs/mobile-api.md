@@ -1253,7 +1253,8 @@ Error: `500 Error al leer los ajustes de avisos`.
 En Android, los avisos de bloque son locales: la app lee `blockLeadMin`
 (minutos antes del bloque, 0 = al empezar) y `mutedTags` (etiquetas sin
 aviso) para programar sus alarmas. `timeZone` solo lo usa el Web Push del
-servidor.
+servidor. Solo avisa el primer bloque de cada racha con la misma etiqueta: un
+bloque con texto y sin etiqueta no avisa y corta la racha; uno vacío no la corta.
 
 ### `PUT /api/notifications/settings`
 

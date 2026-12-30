@@ -95,3 +95,5 @@
 - [rutina] Talones de pie: «deja las elevaciones de talones de pie en 5 para cada día, 10 en total», aunque quede por debajo de `mavLow` (12). Sustituye a las 6 de la 55c (2026-12-30).
 - [rutina] Push: «mueve aperturas a 2nd lugar de orden y fondos en 4to lugar». Es a propósito, aunque rompa «compuestos primero»: «no quiero llegar tan fatigado a aparturas puesto creo que es uno de los mejores ejercicios»; no moverlas. Sustituye al orden de Push de la 55c (2026-12-30).
 - [rutina] Pull: el jalón al pecho en máquina abierto pasa a «jalon pecho a maquina cerrado con palmas hacia mi cuerpo, misma series y reps y rir objetivo» (2026-12-30).
+- [35] Avisos de bloque: «solo alertarme si el bloque tiene categoría colocada, cualquiera que sea la categoría» y «no volver a avisar si tenemos por ejemplo varios bloques de deep seguidos». Sustituye a la regla de la 35a de comparar el texto cuando no hay etiqueta (2026-12-30).
+- [35] Volver a la misma etiqueta tras un bloque con texto y sin etiqueta: «Sí, avisar al volver». Screens off: «Dejarla silenciada» en Ajustes. Dónde avisar: «En Android y en navegadores», los dos con la misma regla (2026-12-30).

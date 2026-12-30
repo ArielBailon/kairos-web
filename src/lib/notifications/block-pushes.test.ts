@@ -33,30 +33,30 @@ describe("planBlockPushes", () => {
   });
 
   it("lead 0: at the start, titled Ahora", () => {
-    const { schedule } = plan([b("07:30", "Leer")], { blockLeadMin: 0 });
+    const { schedule } = plan([b("07:30", "Leer", "DEEP")], { blockLeadMin: 0 });
     expect(schedule[0].sendAt.toISOString()).toBe("2026-12-01T12:30:00.000Z");
-    expect(schedule[0].payload).toEqual({ title: "Ahora: Leer", url: "/", tag: "block", renotify: true });
+    expect(schedule[0].payload).toEqual({ title: "Ahora: Leer", body: "Deep", url: "/", tag: "block", renotify: true });
   });
 
   it("another zone shifts the instant", () => {
-    const { schedule } = plan([b("07:30", "Leer")], { timeZone: "Europe/Madrid" }, new Date("2026-11-30T00:00:00Z"));
+    const { schedule } = plan([b("07:30", "Leer", "DEEP")], { timeZone: "Europe/Madrid" }, new Date("2026-11-30T00:00:00Z"));
     expect(schedule[0].sendAt.toISOString()).toBe("2026-12-01T06:25:00.000Z");
   });
 
   it("a 00:00 block with lead 5 fires the previous evening", () => {
-    const { schedule } = plan([b("00:00", "Dormir")], {}, new Date("2026-11-30T12:00:00Z"));
+    const { schedule } = plan([b("00:00", "Dormir", "SCREENS_OFF")], {}, new Date("2026-11-30T12:00:00Z"));
     expect(schedule[0].sendAt.toISOString()).toBe("2026-12-01T04:55:00.000Z"); // 23:55 on Nov 30 local
   });
 
   it("drops instants that already passed", () => {
     const now = new Date("2026-12-01T12:26:00Z"); // 07:26 local
-    expect(plan([b("07:30", "A"), b("08:00", "B")], {}, now).schedule.map((p) => p.key)).toEqual([
+    expect(plan([b("07:30", "A", "DEEP"), b("08:00", "B", "GYM")], {}, now).schedule.map((p) => p.key)).toEqual([
       "block:2026-12-01:08:00",
     ]);
   });
 
-  it("muted tags don't notify, but the surrounding activity still does", () => {
-    const { schedule } = plan([b("07:00", "A"), b("07:30", "Foco", "DEEP"), b("08:00", "A")], { mutedTags: ["DEEP"] });
+  it("muted tags don't notify, but the tags around them still do", () => {
+    const { schedule } = plan([b("07:00", "A", "GYM"), b("07:30", "Foco", "DEEP"), b("08:00", "A", "GYM")], { mutedTags: ["DEEP"] });
     expect(schedule.map((p) => p.key)).toEqual(["block:2026-12-01:07:00", "block:2026-12-01:08:00"]);
   });
 
@@ -70,12 +70,12 @@ describe("planBlockPushes", () => {
   });
 
   it("cancels only stale scheduled keys", () => {
-    const { cancel } = plan([b("07:00", "A")], {}, EARLY, ["block:2026-12-01:07:00", "block:2026-12-01:09:00"]);
+    const { cancel } = plan([b("07:00", "A", "DEEP")], {}, EARLY, ["block:2026-12-01:07:00", "block:2026-12-01:09:00"]);
     expect(cancel).toEqual(["block:2026-12-01:09:00"]);
   });
 
   it("same input twice gives equal output", () => {
-    const blocks = [b("07:00", "A"), b("07:30", "B", "GYM")];
+    const blocks = [b("07:00", "A", "DEEP"), b("07:30", "B", "GYM")];
     expect(plan(blocks)).toEqual(plan(blocks));
   });
 });

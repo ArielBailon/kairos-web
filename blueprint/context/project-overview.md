@@ -117,7 +117,8 @@ headline is **"Hoy" as block planning (13)**.
 34. **Resumen, control y datos** - 34a busy-machine substitutes, 34b plate
     calculator and estimated finish time, 34c post-session summary, 34d deload
     detector, 34e extended read API and `progression-status`.
-35. **Notificaciones de bloques** - 35a pure transitions (tag, else text);
+35. **Notificaciones de bloques** - 35a pure transitions (first block
+    of each run of the same tag; untagged blocks never notify);
     35b scheduling on generate/edit (`block:<date>:<startTime>`), lead time,
     muted tags, notification-only time zone.
 37. **Métricas de la caminata post-sesión** - optional incline (0–30 %), speed

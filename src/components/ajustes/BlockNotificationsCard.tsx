@@ -85,7 +85,8 @@ export function BlockNotificationsCard({ initial }: { initial: NotificationSetti
     <section className={`${SECTION} gap-4`}>
       <h2 className={SECTION_LABEL}>Avisos de bloques</h2>
       <p className="text-sm text-muted-foreground">
-        Un aviso cuando cambia la actividad entre bloques. Necesitas activar las notificaciones arriba.
+        Un aviso al empezar cada racha de bloques con la misma etiqueta. Los bloques sin etiqueta no avisan.
+        Necesitas activar las notificaciones arriba.
       </p>
 
       <div className="flex flex-col gap-1">

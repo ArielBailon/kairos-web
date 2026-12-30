@@ -24,12 +24,12 @@ export type PlannedPush = { key: string; sendAt: Date; payload: PushPayloadInput
 // "En 5 min: Gym" / "Ahora: Gym"; the tag label when the text is blank, and the
 // tag label as the body when the block has both.
 export function blockMessage(t: BlockTransition, leadMin: number): PushPayloadInput {
-  const label = t.tag ? BLOCK_TAG_LABELS[t.tag] : null;
-  const what = t.activity !== "" ? t.activity : (label ?? "");
+  const label = BLOCK_TAG_LABELS[t.tag];
+  const what = t.activity !== "" ? t.activity : label;
   const title = leadMin === 0 ? `Ahora: ${what}` : `En ${leadMin} min: ${what}`;
   return {
     title: title.slice(0, 100),
-    ...(label && t.activity !== "" && { body: label }),
+    ...(t.activity !== "" && { body: label }),
     url: "/",
     tag: "block",
     renotify: true,
@@ -46,7 +46,7 @@ export function planBlockPushes(input: {
   const { date, blocks, settings, now, scheduledKeys } = input;
   const muted = new Set(settings.mutedTags);
   const schedule = blockTransitions(date, blocks)
-    .filter((t) => t.tag === null || !muted.has(t.tag))
+    .filter((t) => !muted.has(t.tag))
     .map((t) => ({
       key: t.key,
       sendAt: zonedTimeToUtcIn(settings.timeZone, date, toMinutes(t.startTime) - settings.blockLeadMin),

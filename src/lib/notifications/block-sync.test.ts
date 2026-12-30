@@ -7,7 +7,8 @@ import { cancelPush, schedulePush, type ScheduledRecord, type SchedulerDeps } fr
 
 const DATE = "2026-12-01";
 const NOW = new Date("2026-12-01T05:00:00Z"); // 00:00 local
-const b = (startTime: string, activity: string): TransitionBlock => ({ startTime, activity, tag: null });
+const TAGS = { A: "DEEP", B: "GYM", C: "WALK" } as const;
+const b = (startTime: string, activity: keyof typeof TAGS): TransitionBlock => ({ startTime, activity, tag: TAGS[activity] });
 
 function fakeDeps(over: Partial<BlockSyncDeps> = {}) {
   const schedule = vi.fn(async () => undefined);
@@ -81,10 +82,10 @@ describe("syncDayBlockPushes", () => {
       key: "block:2026-12-01:07:00",
       sendAt: new Date("2026-12-01T11:55:00Z"),
       // jsonb may return keys in another order
-      payload: { renotify: true as const, tag: "block", url: "/", title: "En 5 min: A" },
+      payload: { renotify: true as const, tag: "block", url: "/", body: "Deep", title: "En 5 min: A" },
       providerMessageId: "msg-1",
     };
-    expect(pushPayload.parse({ title: "En 5 min: A", url: "/", tag: "block", renotify: true })).toEqual(existing.payload);
+    expect(pushPayload.parse({ title: "En 5 min: A", body: "Deep", url: "/", tag: "block", renotify: true })).toEqual(existing.payload);
     const { deps, schedule } = fakeDeps({ listScheduled: async () => [existing] });
     expect(await syncDayBlockPushes(deps, DATE)).toEqual({ scheduled: 1, unchanged: 1, cancelled: 0 });
     expect(schedule).toHaveBeenCalledTimes(1);
